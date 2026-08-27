@@ -1,0 +1,9 @@
+[project]
+name = "fameasy-ml-service"
+version = "0.1.0"
+description = "FastAPI ML service for the FarmEasy project"
+requires-python = ">=3.12,<3.14"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
