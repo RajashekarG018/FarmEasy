@@ -10,7 +10,6 @@ import {
   ScrollView,
   Animated,
   Share,
-  Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -100,7 +99,7 @@ function AnalyzingOverlay({ theme }: { theme: typeof Colors.light }) {
     );
     animation.start();
     return () => animation.stop();
-  }, []);
+  }, [pulseAnim]);
 
   return (
     <View style={overlayStyles.container}>
@@ -169,7 +168,7 @@ function ConfidenceBar({ confidence, level, theme }: { confidence: number; level
       duration: 900,
       useNativeDriver: false,
     }).start();
-  }, [percent]);
+  }, [percent, widthAnim]);
 
   return (
     <View style={barStyles.container}>
@@ -209,6 +208,7 @@ const barStyles = StyleSheet.create({
 // ─── Main Screen ─────────────────────────────────────────────────────────────
 
 export default function CropCheckScreen() {
+  const [selectedCrop, setSelectedCrop] = useState<'tomato' | 'paddy'>('tomato');
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [prediction, setPrediction] = useState<{
@@ -216,6 +216,7 @@ export default function CropCheckScreen() {
     disease: string;
     confidence: number;
     confidence_level: 'high' | 'medium' | 'low';
+    advice?: string;
   } | null>(null);
 
   const router = useRouter();
@@ -288,7 +289,7 @@ export default function CropCheckScreen() {
       } as any);
 
       const backendUrl = process.env.EXPO_PUBLIC_ML_SERVICE_URL || 'http://127.0.0.1:8000';
-      const response = await fetch(`${backendUrl}/predict`, {
+      const response = await fetch(`${backendUrl}/predict/${selectedCrop}`, {
         method: 'POST',
         body: formData,
         headers: {
@@ -338,7 +339,7 @@ export default function CropCheckScreen() {
 
   const handleShare = async () => {
     if (!prediction) return;
-    const isHealthy = prediction.disease === 'healthy';
+    const isHealthy = prediction.disease.includes('healthy') || prediction.disease.includes('normal');
     const message = isHealthy
       ? `🌱 FarmEasy Scan: My ${prediction.crop} crop is healthy! (${Math.round(prediction.confidence * 100)}% confidence)`
       : `🔬 FarmEasy Scan: ${prediction.crop} — ${prediction.disease.replace(/_/g, ' ')} detected (${Math.round(prediction.confidence * 100)}% confidence).\n\n${getTreatmentGuidance(prediction.crop, prediction.disease)}`;
@@ -386,17 +387,17 @@ export default function CropCheckScreen() {
                   style={[
                     styles.badge,
                     {
-                      backgroundColor: prediction.disease === 'healthy' ? '#E8F5E9' : '#FFF3E0',
+                      backgroundColor: (prediction.disease.includes('healthy') || prediction.disease.includes('normal')) ? '#E8F5E9' : '#FFF3E0',
                     },
                   ]}
                 >
                   <Text
                     style={[
                       styles.badgeText,
-                      { color: prediction.disease === 'healthy' ? '#2E7D32' : '#E65100' },
+                      { color: (prediction.disease.includes('healthy') || prediction.disease.includes('normal')) ? '#2E7D32' : '#E65100' },
                     ]}
                   >
-                    {prediction.disease === 'healthy' ? '✅ ' : '⚠️ '}
+                    {(prediction.disease.includes('healthy') || prediction.disease.includes('normal')) ? '✅ ' : '⚠️ '}
                     {prediction.disease.replace(/_/g, ' ').toUpperCase()}
                   </Text>
                 </View>
@@ -422,8 +423,7 @@ export default function CropCheckScreen() {
               <View style={[styles.warningCard, { borderColor: theme.error, backgroundColor: '#FFF8F8' }]}>
                 <Text style={[styles.warningTitle, { color: theme.error }]}>⚠️ Uncertain Prediction</Text>
                 <Text style={[styles.bodyText, { color: theme.text, marginTop: 4, lineHeight: 20 }]}>
-                  The model is not highly confident about this diagnosis. Retake the photo with better
-                  lighting or consult an agricultural advisor.
+                  {prediction.advice || "The model is not highly confident about this diagnosis. Retake the photo with better lighting or consult an agricultural advisor."}
                 </Text>
                 <TouchableOpacity
                   style={[styles.escalateButton, { backgroundColor: theme.error }]}
@@ -500,6 +500,33 @@ export default function CropCheckScreen() {
           /* ─── Capture ────────────────────────────────────────── */
           <View style={styles.selectionContainer}>
             <View style={styles.instructionsContainer}>
+              <View style={styles.cropToggleRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.cropToggleButton,
+                    { 
+                      backgroundColor: selectedCrop === 'tomato' ? theme.primary : 'transparent',
+                      borderColor: selectedCrop === 'tomato' ? theme.primary : theme.border,
+                    }
+                  ]}
+                  onPress={() => setSelectedCrop('tomato')}
+                >
+                  <Text style={[styles.cropToggleText, { color: selectedCrop === 'tomato' ? '#FFF' : theme.text }]}>🍅 Tomato</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.cropToggleButton,
+                    { 
+                      backgroundColor: selectedCrop === 'paddy' ? theme.primary : 'transparent',
+                      borderColor: selectedCrop === 'paddy' ? theme.primary : theme.border,
+                    }
+                  ]}
+                  onPress={() => setSelectedCrop('paddy')}
+                >
+                  <Text style={[styles.cropToggleText, { color: selectedCrop === 'paddy' ? '#FFF' : theme.text }]}>🌾 Paddy</Text>
+                </TouchableOpacity>
+              </View>
+
               <View
                 style={[
                   styles.iconCircle,
@@ -555,19 +582,40 @@ export default function CropCheckScreen() {
 // ─── Treatment Guidance Data ────────────────────────────────────────────────
 
 const getTreatmentGuidance = (crop: string, disease: string): string => {
-  if (disease === 'healthy') {
+  const isHealthy = disease.toLowerCase().includes('healthy') || disease.toLowerCase().includes('normal');
+  if (isHealthy) {
     return 'Your crop looks healthy! Keep up standard irrigation and fertilization. Monitor leaves weekly for any spots or pests.';
   }
 
   const guidanceMap: Record<string, string> = {
-    'tomato_early_blight':
-      'Tomato Early Blight:\n• Remove and destroy infected lower leaves immediately to prevent spore splash.\n• Avoid overhead watering; apply water to the base of the plant.\n• Apply copper-based organic fungicides or bio-fungicides if disease persists.\n• Ensure proper spacing between tomato plants for optimal air circulation.',
+    'tomato_tomato_bacterial_spot':
+      'Tomato Bacterial Spot:\n• Use copper-based bactericides.\n• Rotate crops and remove plant debris.\n• Avoid overhead watering.',
+    'tomato_tomato_early_blight':
+      'Tomato Early Blight:\n• Remove and destroy infected lower leaves immediately.\n• Avoid overhead watering.\n• Apply copper-based organic fungicides.',
+    'tomato_tomato_late_blight':
+      'Tomato Late Blight:\n• Destroy infected plants immediately to check spread.\n• Ensure proper spacing for air circulation.\n• Apply contact fungicides early in the morning.',
+    'tomato_tomato_leaf_mold':
+      'Tomato Leaf Mold:\n• Provide good ventilation and reduce humidity.\n• Remove infected leaves to slow down spread.\n• Apply appropriate fungicides.',
+    'tomato_tomato_septoria_leaf_spot':
+      'Tomato Septoria Leaf Spot:\n• Remove diseased leaves.\n• Do not work in the plants when they are wet.\n• Apply fungicidal sprays.',
+    'tomato_tomato_spider_mites_two_spotted_spider_mite':
+      'Two-Spotted Spider Mite:\n• Use insecticidal soap or horticultural oil.\n• Introduce predatory mites if possible.',
+    'paddy_blast':
+      'Paddy Blast:\n• Avoid excessive nitrogen application.\n• Maintain proper flooding of the field.\n• Apply tricyclazole or other appropriate fungicides.',
+    'paddy_brown_spot':
+      'Paddy Brown Spot:\n• Ensure proper potassium nutrition.\n• Treat seeds before planting.\n• Maintain good field hygiene.',
+    'paddy_bacterial_leaf_blight':
+      'Paddy Bacterial Leaf Blight:\n• Drain the field if severely flooded.\n• Avoid excess nitrogen fertilizers.\n• Use resistant varieties for next planting.',
+    'paddy_bacterial_leaf_streak':
+      'Paddy Bacterial Leaf Streak:\n• Use disease-free seeds.\n• Apply copper-based chemicals if needed.\n• Ensure proper field drainage.',
+    'paddy_tungro':
+      'Paddy Tungro Virus:\n• Control green leafhoppers using appropriate insecticides.\n• Remove and destroy infected plants.',
   };
 
   const key = `${crop.toLowerCase()}_${disease.toLowerCase()}`;
   return (
     guidanceMap[key] ||
-    'Detected disease anomaly. Inspect the leaf closely, check the local agri-shop for generic fungicides, or escalate this analysis record to a regional expert for specific advisory.'
+    'Detected disease anomaly. Inspect the leaf closely, check the local agri-shop for generic treatments, or escalate this analysis record to a regional expert for specific advisory.'
   );
 };
 
@@ -589,7 +637,24 @@ const styles = StyleSheet.create({
 
   /* Capture */
   selectionContainer: { flex: 1, justifyContent: 'space-between', paddingBottom: 8 },
-  instructionsContainer: { alignItems: 'center', marginTop: 24 },
+  instructionsContainer: { alignItems: 'center', marginTop: 12 },
+  cropToggleRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 24,
+  },
+  cropToggleButton: {
+    paddingVertical: 10,
+    paddingHorizontal: 24,
+    borderRadius: 20,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  cropToggleText: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
   iconCircle: {
     width: 96,
     height: 96,
