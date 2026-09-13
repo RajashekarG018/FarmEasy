@@ -1,36 +1,87 @@
-# Node
-node_modules/
-.next/
-out/
-*.tsbuildinfo
+# =============================================================================
+# FarmEasy 2.0 — Root .gitignore
+# =============================================================================
 
-# Environment variables
+# ── Environment / Secrets ─────────────────────────────────────────────────────
 .env
 .env.*
 !.env.example
 
-# Python
+# ── Python ────────────────────────────────────────────────────────────────────
 __pycache__/
 *.py[cod]
+*.pyo
 .venv/
 venv/
+dist/
+build/
+*.egg-info/
+.eggs/
 
-# Testing / tooling
+# ── Testing / Coverage ────────────────────────────────────────────────────────
 .pytest_cache/
 .coverage
 htmlcov/
+.mypy_cache/
+.ruff_cache/
 
-# ML models and generated files
+# ── ML Models & Binary Artifacts ──────────────────────────────────────────────
+# Model weights are large and must NOT be committed.
+# Use DVC, Git LFS, or a shared object store (S3/Supabase Storage) instead.
 *.pt
 *.pth
 *.onnx
 *.h5
 *.keras
+*.pkl
+*.pickle
 models/
 uploads/
+data/
 
-# IDE / OS
+# ── Node / Expo / React Native ────────────────────────────────────────────────
+node_modules/
+.expo/
+dist/
+web-build/
+.metro-health-check*
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+*.tsbuildinfo
+app-example/
+
+# ── Native Build Output ───────────────────────────────────────────────────────
+/mobile/ios/
+/mobile/android/
+/mobile/.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+
+# ── IDE / Editor ──────────────────────────────────────────────────────────────
 .vscode/
 .idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.claude/
+
+# ── OS ────────────────────────────────────────────────────────────────────────
 .DS_Store
 Thumbs.db
+desktop.ini
+
+# ── Logs ──────────────────────────────────────────────────────────────────────
+*.log
+logs/
+
+# ── Supabase local dev ────────────────────────────────────────────────────────
+supabase/.temp/
+supabase/functions/.cache/

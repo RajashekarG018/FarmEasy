@@ -71,7 +71,7 @@ function StepIndicator({ currentStep, theme }: { currentStep: number; theme: typ
 }
 
 const stepStyles = StyleSheet.create({
-  container: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: 24 },
+  container: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: 20 },
   stepWrapper: { alignItems: 'center', flexDirection: 'row' },
   dot: {
     width: 28,
@@ -113,7 +113,7 @@ function AnalyzingOverlay({ theme }: { theme: typeof Colors.light }) {
         >
           <Text style={overlayStyles.emoji}>🌿</Text>
         </Animated.View>
-        <Text style={[overlayStyles.title, { color: theme.text }]}>Analyzing your crop…</Text>
+        <Text style={[overlayStyles.title, { color: theme.text }]}>Analyzing Tomato Leaf…</Text>
         <Text style={[overlayStyles.subtitle, { color: theme.subtext }]}>
           Our AI is inspecting the leaf for disease patterns
         </Text>
@@ -152,63 +152,9 @@ const overlayStyles = StyleSheet.create({
   subtitle: { fontSize: 14, textAlign: 'center', lineHeight: 20 },
 });
 
-// ─── Confidence Bar ────────────────────────────────────────────────────────
-function ConfidenceBar({ confidence, level, theme }: { confidence: number; level: string; theme: typeof Colors.light }) {
-  const widthAnim = useRef(new Animated.Value(0)).current;
-  const percent = Math.round(confidence * 100);
-
-  const barColor =
-    level === 'high' ? '#2E7D32' :
-    level === 'medium' ? '#F57C00' :
-    '#D32F2F';
-
-  useEffect(() => {
-    Animated.timing(widthAnim, {
-      toValue: percent,
-      duration: 900,
-      useNativeDriver: false,
-    }).start();
-  }, [percent, widthAnim]);
-
-  return (
-    <View style={barStyles.container}>
-      <View style={barStyles.labelRow}>
-        <Text style={[barStyles.label, { color: theme.subtext }]}>Confidence</Text>
-        <Text style={[barStyles.value, { color: barColor }]}>
-          {percent}% • {level.charAt(0).toUpperCase() + level.slice(1)}
-        </Text>
-      </View>
-      <View style={[barStyles.track, { backgroundColor: theme.border }]}>
-        <Animated.View
-          style={[
-            barStyles.fill,
-            {
-              backgroundColor: barColor,
-              width: widthAnim.interpolate({
-                inputRange: [0, 100],
-                outputRange: ['0%', '100%'],
-              }),
-            },
-          ]}
-        />
-      </View>
-    </View>
-  );
-}
-
-const barStyles = StyleSheet.create({
-  container: { marginTop: 12 },
-  labelRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
-  label: { fontSize: 13, fontWeight: '600' },
-  value: { fontSize: 14, fontWeight: '700' },
-  track: { height: 8, borderRadius: 4, overflow: 'hidden' },
-  fill: { height: '100%', borderRadius: 4 },
-});
-
 // ─── Main Screen ─────────────────────────────────────────────────────────────
 
 export default function CropCheckScreen() {
-  const [selectedCrop, setSelectedCrop] = useState<'tomato' | 'paddy'>('tomato');
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [prediction, setPrediction] = useState<{
@@ -235,9 +181,8 @@ export default function CropCheckScreen() {
       }
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
-        allowsEditing: true,
-        aspect: [4, 3],
-        quality: 0.7,
+        allowsEditing: false, // Prevents forced cropping, preserves original aspect
+        quality: 0.8,
       });
       if (!result.canceled && result.assets?.length > 0) {
         setImageUri(result.assets[0].uri);
@@ -257,9 +202,8 @@ export default function CropCheckScreen() {
         return;
       }
       const result = await ImagePicker.launchCameraAsync({
-        allowsEditing: true,
-        aspect: [4, 3],
-        quality: 0.7,
+        allowsEditing: false, // Prevents forced cropping, preserves original aspect
+        quality: 0.8,
       });
       if (!result.canceled && result.assets?.length > 0) {
         setImageUri(result.assets[0].uri);
@@ -289,7 +233,7 @@ export default function CropCheckScreen() {
       } as any);
 
       const backendUrl = process.env.EXPO_PUBLIC_ML_SERVICE_URL || 'http://127.0.0.1:8000';
-      const response = await fetch(`${backendUrl}/predict/${selectedCrop}`, {
+      const response = await fetch(`${backendUrl}/predict/tomato`, { // Hardcoded to tomato
         method: 'POST',
         body: formData,
         headers: {
@@ -341,8 +285,8 @@ export default function CropCheckScreen() {
     if (!prediction) return;
     const isHealthy = prediction.disease.includes('healthy') || prediction.disease.includes('normal');
     const message = isHealthy
-      ? `🌱 FarmEasy Scan: My ${prediction.crop} crop is healthy! (${Math.round(prediction.confidence * 100)}% confidence)`
-      : `🔬 FarmEasy Scan: ${prediction.crop} — ${prediction.disease.replace(/_/g, ' ')} detected (${Math.round(prediction.confidence * 100)}% confidence).\n\n${getTreatmentGuidance(prediction.crop, prediction.disease)}`;
+      ? `🌱 FarmEasy Scan: My Tomato crop is healthy! (${Math.round(prediction.confidence * 100)}% confidence)`
+      : `🔬 FarmEasy Scan: Tomato — ${prediction.disease.replace(/_/g, ' ')} detected (${Math.round(prediction.confidence * 100)}% confidence).\n\n${getTreatmentGuidance(prediction.disease)}`;
 
     try {
       await Share.share({ message });
@@ -358,7 +302,7 @@ export default function CropCheckScreen() {
             <IconSymbol name="chevron.right" size={26} color={theme.text} />
           </View>
         </TouchableOpacity>
-        <Text style={[styles.title, { color: theme.text }]}>Crop Scanner</Text>
+        <Text style={[styles.title, { color: theme.text }]}>Tomato Scanner</Text>
         <View style={{ width: 44 }} />
       </View>
 
@@ -371,18 +315,11 @@ export default function CropCheckScreen() {
         {prediction ? (
           /* ─── Results ─────────────────────────────────────────── */
           <ScrollView contentContainerStyle={styles.resultContainer} showsVerticalScrollIndicator={false}>
-            <Image source={{ uri: imageUri || undefined }} style={styles.resultImage} />
+            <Image source={{ uri: imageUri || undefined }} style={styles.resultImage} resizeMode="cover" />
 
-            {/* Diagnosis Card */}
+            {/* Combined Diagnosis & Guidance Card */}
             <View style={[styles.resultCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-              <Text style={[styles.resultSubtitle, { color: theme.subtext }]}>DIAGNOSIS</Text>
-
-              <View style={styles.badgeRow}>
-                <View style={[styles.badge, { backgroundColor: '#E8F5E9' }]}>
-                  <Text style={[styles.badgeText, { color: '#2E7D32' }]}>
-                    🌱 {prediction.crop.toUpperCase()}
-                  </Text>
-                </View>
+              <View style={styles.resultHeader}>
                 <View
                   style={[
                     styles.badge,
@@ -397,24 +334,19 @@ export default function CropCheckScreen() {
                       { color: (prediction.disease.includes('healthy') || prediction.disease.includes('normal')) ? '#2E7D32' : '#E65100' },
                     ]}
                   >
-                    {(prediction.disease.includes('healthy') || prediction.disease.includes('normal')) ? '✅ ' : '⚠️ '}
-                    {prediction.disease.replace(/_/g, ' ').toUpperCase()}
+                    {(prediction.disease.includes('healthy') || prediction.disease.includes('normal')) ? '✅ Healthy Tomato' : `⚠️ ${prediction.disease.replace(/_/g, ' ').toUpperCase()}`}
                   </Text>
                 </View>
+                <Text style={[styles.confidenceText, { color: theme.subtext }]}>
+                  {Math.round(prediction.confidence * 100)}% Match
+                </Text>
               </View>
 
-              <ConfidenceBar
-                confidence={prediction.confidence}
-                level={prediction.confidence_level}
-                theme={theme}
-              />
-            </View>
+              <View style={[styles.divider, { backgroundColor: theme.border }]} />
 
-            {/* Treatment Guidance */}
-            <View style={[styles.guidanceCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-              <Text style={[styles.cardSectionTitle, { color: theme.text }]}>🌱 Practical Guidance</Text>
-              <Text style={[styles.bodyText, { color: theme.subtext, marginTop: 8, lineHeight: 22 }]}>
-                {getTreatmentGuidance(prediction.crop, prediction.disease)}
+              <Text style={[styles.cardSectionTitle, { color: theme.text }]}>Action Plan</Text>
+              <Text style={[styles.bodyText, { color: theme.subtext, marginTop: 6, lineHeight: 22 }]}>
+                {getTreatmentGuidance(prediction.disease)}
               </Text>
             </View>
 
@@ -425,17 +357,6 @@ export default function CropCheckScreen() {
                 <Text style={[styles.bodyText, { color: theme.text, marginTop: 4, lineHeight: 20 }]}>
                   {prediction.advice || "The model is not highly confident about this diagnosis. Retake the photo with better lighting or consult an agricultural advisor."}
                 </Text>
-                <TouchableOpacity
-                  style={[styles.escalateButton, { backgroundColor: theme.error }]}
-                  onPress={() =>
-                    Alert.alert(
-                      'Escalate to Expert',
-                      'Connecting you to regional Krishi Vigyan Kendra advisors…'
-                    )
-                  }
-                >
-                  <Text style={styles.escalateButtonText}>📞 Contact KVK Advisor</Text>
-                </TouchableOpacity>
               </View>
             )}
 
@@ -448,7 +369,7 @@ export default function CropCheckScreen() {
                   setImageUri(null);
                 }}
               >
-                <Text style={[styles.secondaryButtonText, { color: theme.text }]}>🔄 Scan Again</Text>
+                <Text style={[styles.secondaryButtonText, { color: theme.text }]}>🔄 Scan Another</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -457,19 +378,12 @@ export default function CropCheckScreen() {
               >
                 <IconSymbol name="paperplane.fill" size={20} color={theme.primary} />
               </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.primaryButton, { backgroundColor: theme.primary }]}
-                onPress={() => router.back()}
-              >
-                <Text style={styles.primaryButtonText}>Done</Text>
-              </TouchableOpacity>
             </View>
           </ScrollView>
         ) : imageUri ? (
           /* ─── Preview ────────────────────────────────────────── */
           <View style={styles.previewContainer}>
-            <Image source={{ uri: imageUri }} style={styles.previewImage} />
+            <Image source={{ uri: imageUri }} style={styles.previewImage} resizeMode="contain" />
 
             {isAnalyzing && <AnalyzingOverlay theme={theme} />}
 
@@ -491,7 +405,7 @@ export default function CropCheckScreen() {
                 disabled={isAnalyzing}
               >
                 <Text style={styles.primaryButtonText}>
-                  {isAnalyzing ? 'Analyzing…' : '🔬 Analyze Crop'}
+                  {isAnalyzing ? 'Analyzing…' : '🔬 Analyze Leaf'}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -500,43 +414,16 @@ export default function CropCheckScreen() {
           /* ─── Capture ────────────────────────────────────────── */
           <View style={styles.selectionContainer}>
             <View style={styles.instructionsContainer}>
-              <View style={styles.cropToggleRow}>
-                <TouchableOpacity
-                  style={[
-                    styles.cropToggleButton,
-                    { 
-                      backgroundColor: selectedCrop === 'tomato' ? theme.primary : 'transparent',
-                      borderColor: selectedCrop === 'tomato' ? theme.primary : theme.border,
-                    }
-                  ]}
-                  onPress={() => setSelectedCrop('tomato')}
-                >
-                  <Text style={[styles.cropToggleText, { color: selectedCrop === 'tomato' ? '#FFF' : theme.text }]}>🍅 Tomato</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[
-                    styles.cropToggleButton,
-                    { 
-                      backgroundColor: selectedCrop === 'paddy' ? theme.primary : 'transparent',
-                      borderColor: selectedCrop === 'paddy' ? theme.primary : theme.border,
-                    }
-                  ]}
-                  onPress={() => setSelectedCrop('paddy')}
-                >
-                  <Text style={[styles.cropToggleText, { color: selectedCrop === 'paddy' ? '#FFF' : theme.text }]}>🌾 Paddy</Text>
-                </TouchableOpacity>
-              </View>
-
               <View
                 style={[
                   styles.iconCircle,
                   { backgroundColor: colorScheme === 'dark' ? '#1E2C20' : '#E8F5E9' },
                 ]}
               >
-                <Text style={{ fontSize: 44 }}>🍃</Text>
+                <Text style={{ fontSize: 44 }}>🍅</Text>
               </View>
               <Text style={[styles.instructionsTitle, { color: theme.text }]}>
-                Capture the affected area
+                Capture Tomato Leaf
               </Text>
               <Text style={[styles.instructionsBody, { color: theme.subtext }]}>
                 Make sure the leaf is well lit and the disease spots are clearly visible. Avoid blurry photos.
@@ -581,41 +468,30 @@ export default function CropCheckScreen() {
 
 // ─── Treatment Guidance Data ────────────────────────────────────────────────
 
-const getTreatmentGuidance = (crop: string, disease: string): string => {
+const getTreatmentGuidance = (disease: string): string => {
   const isHealthy = disease.toLowerCase().includes('healthy') || disease.toLowerCase().includes('normal');
   if (isHealthy) {
-    return 'Your crop looks healthy! Keep up standard irrigation and fertilization. Monitor leaves weekly for any spots or pests.';
+    return 'Your tomato plant looks healthy! Keep up standard irrigation and fertilization. Monitor leaves weekly for any spots or pests.';
   }
 
   const guidanceMap: Record<string, string> = {
     'tomato_tomato_bacterial_spot':
-      'Tomato Bacterial Spot:\n• Use copper-based bactericides.\n• Rotate crops and remove plant debris.\n• Avoid overhead watering.',
+      'Bacterial Spot:\n• Use copper-based bactericides.\n• Rotate crops and remove plant debris.\n• Avoid overhead watering.',
     'tomato_tomato_early_blight':
-      'Tomato Early Blight:\n• Remove and destroy infected lower leaves immediately.\n• Avoid overhead watering.\n• Apply copper-based organic fungicides.',
+      'Early Blight:\n• Remove and destroy infected lower leaves immediately.\n• Avoid overhead watering.\n• Apply copper-based organic fungicides.',
     'tomato_tomato_late_blight':
-      'Tomato Late Blight:\n• Destroy infected plants immediately to check spread.\n• Ensure proper spacing for air circulation.\n• Apply contact fungicides early in the morning.',
+      'Late Blight:\n• Destroy infected plants immediately to check spread.\n• Ensure proper spacing for air circulation.\n• Apply contact fungicides early in the morning.',
     'tomato_tomato_leaf_mold':
-      'Tomato Leaf Mold:\n• Provide good ventilation and reduce humidity.\n• Remove infected leaves to slow down spread.\n• Apply appropriate fungicides.',
+      'Leaf Mold:\n• Provide good ventilation and reduce humidity.\n• Remove infected leaves to slow down spread.\n• Apply appropriate fungicides.',
     'tomato_tomato_septoria_leaf_spot':
-      'Tomato Septoria Leaf Spot:\n• Remove diseased leaves.\n• Do not work in the plants when they are wet.\n• Apply fungicidal sprays.',
+      'Septoria Leaf Spot:\n• Remove diseased leaves.\n• Do not work in the plants when they are wet.\n• Apply fungicidal sprays.',
     'tomato_tomato_spider_mites_two_spotted_spider_mite':
       'Two-Spotted Spider Mite:\n• Use insecticidal soap or horticultural oil.\n• Introduce predatory mites if possible.',
-    'paddy_blast':
-      'Paddy Blast:\n• Avoid excessive nitrogen application.\n• Maintain proper flooding of the field.\n• Apply tricyclazole or other appropriate fungicides.',
-    'paddy_brown_spot':
-      'Paddy Brown Spot:\n• Ensure proper potassium nutrition.\n• Treat seeds before planting.\n• Maintain good field hygiene.',
-    'paddy_bacterial_leaf_blight':
-      'Paddy Bacterial Leaf Blight:\n• Drain the field if severely flooded.\n• Avoid excess nitrogen fertilizers.\n• Use resistant varieties for next planting.',
-    'paddy_bacterial_leaf_streak':
-      'Paddy Bacterial Leaf Streak:\n• Use disease-free seeds.\n• Apply copper-based chemicals if needed.\n• Ensure proper field drainage.',
-    'paddy_tungro':
-      'Paddy Tungro Virus:\n• Control green leafhoppers using appropriate insecticides.\n• Remove and destroy infected plants.',
   };
 
-  const key = `${crop.toLowerCase()}_${disease.toLowerCase()}`;
   return (
-    guidanceMap[key] ||
-    'Detected disease anomaly. Inspect the leaf closely, check the local agri-shop for generic treatments, or escalate this analysis record to a regional expert for specific advisory.'
+    guidanceMap[disease.toLowerCase()] ||
+    'Detected disease anomaly. Inspect the leaf closely, check the local agri-shop for generic treatments, or consult a regional expert for specific advisory.'
   );
 };
 
@@ -636,25 +512,8 @@ const styles = StyleSheet.create({
   content: { flex: 1, paddingHorizontal: 20 },
 
   /* Capture */
-  selectionContainer: { flex: 1, justifyContent: 'space-between', paddingBottom: 8 },
-  instructionsContainer: { alignItems: 'center', marginTop: 12 },
-  cropToggleRow: {
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 24,
-  },
-  cropToggleButton: {
-    paddingVertical: 10,
-    paddingHorizontal: 24,
-    borderRadius: 20,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  cropToggleText: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
+  selectionContainer: { flex: 1, justifyContent: 'center', paddingBottom: 20, gap: 32 },
+  instructionsContainer: { alignItems: 'center' },
   iconCircle: {
     width: 96,
     height: 96,
@@ -663,49 +522,49 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 20,
   },
-  instructionsTitle: { fontSize: 22, fontWeight: '700', marginBottom: 10, textAlign: 'center' },
-  instructionsBody: { fontSize: 15, textAlign: 'center', lineHeight: 22, paddingHorizontal: 16 },
-  tipsRow: { flexDirection: 'row', justifyContent: 'center', gap: 8, marginBottom: 20 },
+  instructionsTitle: { fontSize: 24, fontWeight: '700', marginBottom: 12, textAlign: 'center' },
+  instructionsBody: { fontSize: 16, textAlign: 'center', lineHeight: 24, paddingHorizontal: 20 },
+  tipsRow: { flexDirection: 'row', justifyContent: 'center', gap: 10, marginVertical: 8 },
   tipChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: 20,
     borderWidth: 1,
   },
-  tipChipText: { fontSize: 12, fontWeight: '600' },
-  actionButtonsContainer: { gap: 14, marginBottom: 12 },
+  tipChipText: { fontSize: 13, fontWeight: '600' },
+  actionButtonsContainer: { gap: 16 },
   actionButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 58,
+    height: 60,
     borderRadius: 16,
-    gap: 10,
+    gap: 12,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    elevation: 3,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    elevation: 4,
   },
-  actionButtonText: { color: '#FFFFFF', fontSize: 17, fontWeight: '700' },
+  actionButtonText: { color: '#FFFFFF', fontSize: 18, fontWeight: '700' },
   outlineButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 58,
+    height: 60,
     borderRadius: 16,
     borderWidth: 2,
-    gap: 10,
+    gap: 12,
   },
-  outlineButtonText: { fontSize: 17, fontWeight: '700' },
+  outlineButtonText: { fontSize: 18, fontWeight: '700' },
 
   /* Preview */
   previewContainer: { flex: 1, justifyContent: 'center' },
-  previewImage: { flex: 1, borderRadius: 20, marginBottom: 20 },
+  previewImage: { flex: 1, borderRadius: 20, marginBottom: 20, backgroundColor: '#000' },
   previewActions: { flexDirection: 'row', gap: 12, marginBottom: 16 },
   secondaryButton: {
     flex: 1,
-    height: 54,
+    height: 56,
     borderRadius: 14,
     borderWidth: 1,
     alignItems: 'center',
@@ -713,8 +572,8 @@ const styles = StyleSheet.create({
   },
   secondaryButtonText: { fontSize: 16, fontWeight: '700' },
   iconButton: {
-    width: 54,
-    height: 54,
+    width: 56,
+    height: 56,
     borderRadius: 14,
     borderWidth: 1,
     alignItems: 'center',
@@ -722,7 +581,7 @@ const styles = StyleSheet.create({
   },
   primaryButton: {
     flex: 2,
-    height: 54,
+    height: 56,
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
@@ -730,24 +589,16 @@ const styles = StyleSheet.create({
   primaryButtonText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
 
   /* Results */
-  resultContainer: { flexGrow: 1, paddingBottom: 24, paddingTop: 4 },
-  resultImage: { width: '100%', height: 200, borderRadius: 16, marginBottom: 16 },
-  resultCard: { borderRadius: 16, padding: 18, borderWidth: 1, marginBottom: 14 },
-  resultSubtitle: { fontSize: 11, fontWeight: '800', letterSpacing: 1.5, marginBottom: 10 },
-  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 },
-  badge: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10 },
-  badgeText: { fontSize: 13, fontWeight: '700' },
-  bodyText: { fontSize: 15, lineHeight: 20 },
-  guidanceCard: { borderRadius: 16, padding: 18, borderWidth: 1, marginBottom: 14 },
-  cardSectionTitle: { fontSize: 16, fontWeight: '700' },
-  warningCard: { borderRadius: 16, padding: 18, borderWidth: 2, borderStyle: 'dashed', marginBottom: 14 },
+  resultContainer: { flexGrow: 1, paddingBottom: 24, paddingTop: 16 },
+  resultImage: { width: '100%', height: 240, borderRadius: 16, marginBottom: 16 },
+  resultCard: { borderRadius: 16, padding: 20, borderWidth: 1, marginBottom: 16 },
+  resultHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
+  badge: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12 },
+  badgeText: { fontSize: 14, fontWeight: '700' },
+  confidenceText: { fontSize: 15, fontWeight: '700' },
+  divider: { height: 1, width: '100%', marginBottom: 16 },
+  bodyText: { fontSize: 16, lineHeight: 24 },
+  cardSectionTitle: { fontSize: 18, fontWeight: '700' },
+  warningCard: { borderRadius: 16, padding: 16, borderWidth: 2, borderStyle: 'dashed', marginBottom: 16 },
   warningTitle: { fontSize: 16, fontWeight: '700' },
-  escalateButton: {
-    height: 46,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 12,
-  },
-  escalateButtonText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
 });

@@ -34,21 +34,7 @@ def test_predict_tomato_success():
     assert 0.0 <= data["confidence"] <= 1.0
     assert data["confidence_level"] in ("high", "medium", "low")
 
-def test_predict_paddy_success():
-    from app.config import settings
-    settings.require_auth = False
 
-    response = client.post(
-        "/predict/paddy",
-        files={"file": ("test_leaf.png", _make_test_image(), "image/png")}
-    )
-
-    assert response.status_code == 200
-    data = response.json()
-    assert data["crop"] == "paddy"
-    assert "disease" in data
-    assert 0.0 <= data["confidence"] <= 1.0
-    assert data["confidence_level"] in ("high", "medium", "low")
 
 def test_predict_chilli_returns_404():
     from app.config import settings

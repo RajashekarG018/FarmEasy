@@ -18,7 +18,6 @@ import { IconSymbol } from '@/components/ui/icon-symbol';
 
 const CROPS = [
   { name: 'Tomato', kan: 'ಟೊಮೆಟೊ', icon: '🍅' },
-  { name: 'Paddy / Rice', kan: 'ಭತ್ತ', icon: '🌾' },
 ];
 
 // ─── Component ───────────────────────────────────────────────────────────────

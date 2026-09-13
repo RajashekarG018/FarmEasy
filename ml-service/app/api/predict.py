@@ -109,7 +109,7 @@ async def predict_disease_for_crop(
 ):
     """
     Receive a crop/leaf image and return a disease prediction for the specified crop.
-    Supported crops: tomato, paddy.
+    Supported crops: tomato.
     """
     crop_lower = crop.lower()
     if crop_lower not in SUPPORTED_CROPS:
@@ -141,5 +141,5 @@ async def predict_disease_legacy(
     """
     raise HTTPException(
         status_code=400,
-        detail="Please specify a crop: POST /predict/tomato or /predict/paddy."
+        detail="Please specify a crop: POST /predict/tomato."
     )

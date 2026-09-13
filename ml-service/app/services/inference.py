@@ -22,7 +22,7 @@ IMAGENET_STD = [0.229, 0.224, 0.225]
 HIGH_THRESHOLD = 0.80
 MEDIUM_THRESHOLD = 0.50
 
-SUPPORTED_CROPS = ("tomato", "paddy")
+SUPPORTED_CROPS = ("tomato",)
 
 # Preprocessing transform — resize to 224x224, convert to tensor, normalise
 _preprocess = transforms.Compose([
