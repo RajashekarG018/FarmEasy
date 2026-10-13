@@ -16,10 +16,6 @@ import { IconSymbol } from '@/components/ui/icon-symbol';
 
 // ─── Data ─────────────────────────────────────────────────────────────────────
 
-const CROPS = [
-  { name: 'Tomato', kan: 'ಟೊಮೆಟೊ', icon: '🍅' },
-];
-
 // ─── Component ───────────────────────────────────────────────────────────────
 
 export default function HomeScreen() {
@@ -58,7 +54,7 @@ export default function HomeScreen() {
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
           <Text style={[styles.greetingText, { color: theme.subtext }]}>
-            Namaskara / Welcome 🙏
+            Namaskara
           </Text>
           <Text style={[styles.farmerName, { color: theme.text }]} numberOfLines={1}>
             {farmerName}
@@ -105,28 +101,34 @@ export default function HomeScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* ── Supported Crops ──────────────────────────────────── */}
+      {/* ── Coming Soon ──────────────────────────────────────── */}
       <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { color: theme.text }]}>Supported Crops</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Coming Soon</Text>
         <Text style={[styles.sectionSubtitle, { color: theme.subtext }]}>
-          Trained for regional crops in Karnataka
+          Exciting new features in development
         </Text>
 
-        <View style={styles.cropsGrid}>
-          {CROPS.map((crop, idx) => (
-            <TouchableOpacity
+        <View style={styles.featuresGrid}>
+          {[
+            { name: 'Multi-Crop Support', icon: '🌾', desc: 'Predict diseases for more crops' },
+            { name: 'Kannada Language', icon: '🗣️', desc: 'Native language interface' },
+            { name: 'Marketplace', icon: '🛒', desc: 'Buy & sell farming supplies' },
+          ].map((feature, idx) => (
+            <View
               key={idx}
               style={[
-                styles.cropCard,
+                styles.featureCard,
                 { backgroundColor: theme.card, borderColor: theme.border },
               ]}
-              activeOpacity={0.8}
-              onPress={() => router.push('/crop-check' as any)}
             >
-              <Text style={styles.cropEmoji}>{crop.icon}</Text>
-              <Text style={[styles.cropName, { color: theme.text }]}>{crop.name}</Text>
-              <Text style={[styles.cropKanName, { color: theme.subtext }]}>{crop.kan}</Text>
-            </TouchableOpacity>
+              <View style={styles.featureIconContainer}>
+                <Text style={styles.featureEmoji}>{feature.icon}</Text>
+              </View>
+              <View style={styles.featureTextContainer}>
+                <Text style={[styles.featureName, { color: theme.text }]}>{feature.name}</Text>
+                <Text style={[styles.featureDesc, { color: theme.subtext }]}>{feature.desc}</Text>
+              </View>
+            </View>
           ))}
         </View>
       </View>
@@ -218,15 +220,15 @@ const styles = StyleSheet.create({
   },
   heroButtonText: { color: '#1B5E20', fontSize: 17, fontWeight: '800' },
 
-  /* Crops */
+  /* Features */
   section: { marginBottom: 16 },
   sectionTitle: { fontSize: 18, fontWeight: '700' },
   sectionSubtitle: { fontSize: 13, marginTop: 2, marginBottom: 14 },
-  cropsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  cropCard: {
-    width: '47%',
+  featuresGrid: { flexDirection: 'column', gap: 10 },
+  featureCard: {
+    flexDirection: 'row',
     borderRadius: 14,
-    padding: 16,
+    padding: 14,
     borderWidth: 1,
     alignItems: 'center',
     shadowColor: '#000',
@@ -235,9 +237,19 @@ const styles = StyleSheet.create({
     shadowRadius: 3,
     elevation: 1,
   },
-  cropEmoji: { fontSize: 34, marginBottom: 8 },
-  cropName: { fontSize: 15, fontWeight: '700' },
-  cropKanName: { fontSize: 12, marginTop: 2 },
+  featureIconContainer: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: 'rgba(0,0,0,0.04)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 14,
+  },
+  featureEmoji: { fontSize: 22 },
+  featureTextContainer: { flex: 1 },
+  featureName: { fontSize: 15, fontWeight: '700', marginBottom: 2 },
+  featureDesc: { fontSize: 13 },
 
   /* Help */
   helpCard: { borderRadius: 16, padding: 18, borderWidth: 1, marginBottom: 8 },
