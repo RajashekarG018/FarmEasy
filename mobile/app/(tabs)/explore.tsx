@@ -1,23 +1,46 @@
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  ActivityIndicator,
+  Image,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { Colors } from '@/constants/theme';
+import { useRouter, useFocusEffect } from 'expo-router';
+import { Colors, Card, Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { IconSymbol } from '@/components/ui/icon-symbol';
+import { listScans, type ScanRecord } from '@/lib/history';
+import { isHealthyName } from '@/lib/content';
+
+/**
+ * History — previous diagnoses stored ON DEVICE (no accounts).
+ * Tapping a card opens its detail; deletion lives on the detail screen.
+ */
 
 const SCANNING_TIPS = [
   { num: '1', text: 'Ensure good natural lighting on the leaf — avoid deep shade.' },
   { num: '2', text: 'Focus closely on the affected spots or discoloration.' },
-  { num: '3', text: 'Avoid blurry photos — hold the camera steady for 2 seconds.' },
+  { num: '3', text: 'Avoid blurry photos — hold the camera steady for a few seconds.' },
   { num: '4', text: 'Capture a single leaf, not the entire plant or field.' },
 ];
+
+function formatDate(dateStr: string): string {
+  try {
+    const d = new Date(dateStr);
+    return d.toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return dateStr;
+  }
+}
 
 export default function HistoryScreen() {
   const colorScheme = useColorScheme() ?? 'light';
@@ -25,49 +48,125 @@ export default function HistoryScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
 
+  const [scans, setScans] = useState<ScanRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Reload every time the tab gains focus (history is local).
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      (async () => {
+        setLoading(true);
+        const rows = await listScans();
+        if (active) {
+          setScans(rows);
+          setLoading(false);
+        }
+      })();
+      return () => {
+        active = false;
+      };
+    }, [])
+  );
+
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: theme.background }]}
-      contentContainerStyle={[styles.contentContainer, { paddingTop: insets.top + 12 }]}
+      contentContainerStyle={[
+        styles.contentContainer,
+        { paddingTop: insets.top + Spacing.lg },
+      ]}
       showsVerticalScrollIndicator={false}
     >
       {/* Header */}
       <View style={styles.header}>
-        <Text style={[styles.title, { color: theme.text }]}>Scan History</Text>
+        <Text style={[styles.title, { color: theme.text }]}>History</Text>
         <Text style={[styles.subtitle, { color: theme.subtext }]}>
-          Review past leaf disease scans and treatment recommendations.
+          Saved on this device only. Tap a scan for details; delete it there.
         </Text>
       </View>
 
-      {/* Empty State */}
-      <View style={[styles.emptyCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-        <View style={[styles.emptyIconCircle, { backgroundColor: theme.primaryLight }]}>
-          <Text style={{ fontSize: 36 }}>🔍</Text>
+      {loading ? (
+        <View style={[styles.stateCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <ActivityIndicator size="large" color={theme.primary} />
+          <Text style={[styles.stateText, { color: theme.subtext }]}>Loading your scans…</Text>
         </View>
-        <Text style={[styles.emptyTitle, { color: theme.text }]}>No scans yet</Text>
-        <Text style={[styles.emptySubtitle, { color: theme.subtext }]}>
-          When you scan a crop leaf, results will appear here with the diagnosis, confidence level,
-          and treatment guidance.
-        </Text>
+      ) : scans.length === 0 ? (
+        <View style={[styles.stateCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <View style={[styles.iconCircle, { backgroundColor: theme.primaryLight }]}>
+            <Text style={{ fontSize: 32 }}>🔍</Text>
+          </View>
+          <Text style={[styles.stateTitle, { color: theme.text }]}>No scans recorded yet</Text>
+          <Text style={[styles.stateText, { color: theme.subtext }]}>
+            Scan a leaf and your diagnosis, confidence level, and treatment plan will
+            be saved here on this device.
+          </Text>
+          <TouchableOpacity
+            style={[styles.primaryButton, { backgroundColor: theme.primary }]}
+            onPress={() => router.push('/crop-check')}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.primaryButtonText}>📸 Scan your first leaf</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <View style={styles.scanList}>
+          {scans.map((scan) => {
+            const healthy = isHealthyName(scan.disease);
+            return (
+              <TouchableOpacity
+                key={scan.id}
+                style={[styles.scanCard, { backgroundColor: theme.card, borderColor: theme.border }]}
+                onPress={() => router.push(`/scan-detail?id=${scan.id}`)}
+                activeOpacity={0.8}
+              >
+                {scan.image_path ? (
+                  <Image source={{ uri: scan.image_path }} style={styles.thumbnail} />
+                ) : (
+                  <View style={[styles.thumbnailPlaceholder, { backgroundColor: theme.primaryLight }]}>
+                    <Text style={{ fontSize: 22 }}>🌿</Text>
+                  </View>
+                )}
 
-        <TouchableOpacity
-          style={[styles.ctaButton, { backgroundColor: theme.primary }]}
-          onPress={() => router.push('/crop-check' as any)}
-          activeOpacity={0.85}
-        >
-          <Text style={styles.ctaButtonText}>📸 Scan Your First Crop</Text>
-        </TouchableOpacity>
-      </View>
+                <View style={styles.scanInfo}>
+                  <View style={styles.badgeRow}>
+                    <View
+                      style={[
+                        styles.diseaseBadge,
+                        { backgroundColor: healthy ? theme.successBg : theme.warningBg },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.diseaseBadgeText,
+                          { color: healthy ? theme.success : theme.warning },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {healthy ? 'Healthy' : scan.disease.replace(/_/g, ' ')}
+                      </Text>
+                    </View>
+                    <Text style={[styles.confidenceText, { color: theme.subtext }]}>
+                      {Math.round((scan.confidence || 0) * 100)}%
+                    </Text>
+                  </View>
+                  <Text style={[styles.scanDate, { color: theme.subtext }]}>
+                    {formatDate(scan.created_at)}
+                  </Text>
+                </View>
+                <IconChevron />
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      )}
 
-      {/* Tips Section */}
+      {/* Tips for better scans */}
       <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { color: theme.text }]}>
-          📋 Tips for Better Scans
-        </Text>
-
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>📋 Tip for better scans</Text>
         <View style={[styles.tipsCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-          {SCANNING_TIPS.map((tip, idx) => (
-            <View key={idx} style={styles.tipRow}>
+          {SCANNING_TIPS.map((tip) => (
+            <View key={tip.num} style={styles.tipRow}>
               <View style={[styles.tipNum, { backgroundColor: theme.primaryLight }]}>
                 <Text style={[styles.tipNumText, { color: theme.primary }]}>{tip.num}</Text>
               </View>
@@ -76,107 +175,102 @@ export default function HistoryScreen() {
           ))}
         </View>
       </View>
-
-      {/* How It Works */}
-      <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { color: theme.text }]}>🧠 How It Works</Text>
-
-        <View style={styles.stepsRow}>
-          {[
-            { emoji: '📷', label: 'Capture' },
-            { emoji: '🤖', label: 'AI Analyzes' },
-            { emoji: '💊', label: 'Get Advice' },
-          ].map((step, idx) => (
-            <View key={idx} style={styles.stepItem}>
-              <View style={[styles.stepCircle, { backgroundColor: theme.card, borderColor: theme.border }]}>
-                <Text style={{ fontSize: 24 }}>{step.emoji}</Text>
-              </View>
-              <Text style={[styles.stepLabel, { color: theme.text }]}>{step.label}</Text>
-              {idx < 2 && <Text style={[styles.stepArrow, { color: theme.subtext }]}>→</Text>}
-            </View>
-          ))}
-        </View>
-      </View>
     </ScrollView>
   );
 }
 
+/** Small inline chevron (no extra dependency). */
+function IconChevron() {
+  return <Text style={styles.chevron}>›</Text>;
+}
+
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  contentContainer: { padding: 20, paddingBottom: 40 },
+  contentContainer: { paddingHorizontal: Spacing.md, paddingBottom: Spacing.xl },
 
-  header: { marginBottom: 24 },
-  title: { fontSize: 26, fontWeight: '800' },
-  subtitle: { fontSize: 14, marginTop: 4, lineHeight: 20 },
+  header: { marginBottom: Spacing.md },
+  title: { fontSize: 24, fontWeight: '700' },
+  subtitle: { fontSize: 13, marginTop: 2, lineHeight: 18 },
 
-  /* Empty State */
-  emptyCard: {
-    borderRadius: 20,
-    padding: 32,
-    borderWidth: 1,
+  stateCard: {
+    borderRadius: Card.radius,
+    borderWidth: Card.borderWidth,
+    padding: Spacing.lg,
     alignItems: 'center',
-    marginBottom: 28,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 2,
+    marginBottom: Spacing.lg,
   },
-  emptyIconCircle: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
+  iconCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 16,
+    marginBottom: Spacing.md,
   },
-  emptyTitle: { fontSize: 20, fontWeight: '700', marginBottom: 8 },
-  emptySubtitle: { fontSize: 14, textAlign: 'center', lineHeight: 20, marginBottom: 20 },
-  ctaButton: {
-    height: 50,
-    borderRadius: 14,
-    paddingHorizontal: 28,
+  stateTitle: { fontSize: 17, fontWeight: '700', marginBottom: Spacing.sm, textAlign: 'center' },
+  stateText: { fontSize: 13, lineHeight: 19, textAlign: 'center', marginBottom: Spacing.md },
+
+  primaryButton: {
+    height: 48,
+    borderRadius: Card.radius,
+    paddingHorizontal: Spacing.lg,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#2E7D32',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.18,
-    shadowRadius: 6,
-    elevation: 3,
   },
-  ctaButtonText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
+  primaryButtonText: { color: '#FFFFFF', fontSize: 15, fontWeight: '600' },
 
-  /* Tips */
-  section: { marginBottom: 24 },
-  sectionTitle: { fontSize: 17, fontWeight: '700', marginBottom: 14 },
+  scanList: { gap: Spacing.sm, marginBottom: Spacing.lg },
+  scanCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: Card.radius,
+    borderWidth: Card.borderWidth,
+    padding: Spacing.sm + 4,
+    gap: Spacing.sm + 4,
+  },
+  thumbnail: { width: 56, height: 56, borderRadius: 10 },
+  thumbnailPlaceholder: {
+    width: 56,
+    height: 56,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scanInfo: { flex: 1 },
+  badgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  diseaseBadge: {
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 3,
+    borderRadius: 6,
+    maxWidth: '78%',
+    flexShrink: 1,
+  },
+  diseaseBadgeText: { fontSize: 13, fontWeight: '700' },
+  confidenceText: { fontSize: 12, fontWeight: '700' },
+  scanDate: { fontSize: 12 },
+  chevron: { fontSize: 22, color: '#98A39A', marginLeft: 4 },
+
+  section: { marginBottom: Spacing.lg },
+  sectionTitle: { fontSize: 15, fontWeight: '700', marginBottom: Spacing.sm },
   tipsCard: {
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    gap: 14,
+    borderRadius: Card.radius,
+    borderWidth: Card.borderWidth,
+    padding: Card.padding,
+    gap: Spacing.md,
   },
-  tipRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  tipRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm + 4 },
   tipNum: {
-    width: 28,
-    height: 28,
+    width: 24,
+    height: 24,
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tipNumText: { fontSize: 14, fontWeight: '800' },
-  tipText: { flex: 1, fontSize: 14, lineHeight: 20 },
-
-  /* How It Works */
-  stepsRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 4 },
-  stepItem: { alignItems: 'center', flexDirection: 'row', gap: 4 },
-  stepCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepLabel: { fontSize: 12, fontWeight: '600', marginLeft: 4 },
-  stepArrow: { fontSize: 18, marginHorizontal: 2 },
+  tipNumText: { fontSize: 13, fontWeight: '700' },
+  tipText: { flex: 1, fontSize: 13, lineHeight: 19 },
 });

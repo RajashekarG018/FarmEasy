@@ -22,14 +22,9 @@ export default function TabLayout() {
           backgroundColor: theme.tabBarBg,
           borderTopColor: theme.tabBarBorder,
           borderTopWidth: StyleSheet.hairlineWidth,
-          height: Platform.OS === 'ios' ? 88 : 64,
+          height: Platform.OS === 'ios' ? 84 : 60,
           paddingTop: 8,
-          paddingBottom: Platform.OS === 'ios' ? 28 : 10,
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: -2 },
-          shadowOpacity: 0.05,
-          shadowRadius: 8,
-          elevation: 8,
+          paddingBottom: Platform.OS === 'ios' ? 24 : 8,
         },
         tabBarLabelStyle: {
           fontSize: 12,
@@ -41,14 +36,21 @@ export default function TabLayout() {
         name="index"
         options={{
           title: 'Home',
-          tabBarIcon: ({ color }) => <IconSymbol size={26} name="house.fill" color={color} />,
+          tabBarIcon: ({ color }) => <IconSymbol size={24} name="house.fill" color={color} />,
         }}
       />
       <Tabs.Screen
         name="explore"
         options={{
           title: 'History',
-          tabBarIcon: ({ color }) => <IconSymbol size={24} name="clock.fill" color={color} />,
+          tabBarIcon: ({ color }) => <IconSymbol size={23} name="clock.fill" color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="profile"
+        options={{
+          title: 'Profile',
+          tabBarIcon: ({ color }) => <IconSymbol size={23} name="person.fill" color={color} />,
         }}
       />
     </Tabs>

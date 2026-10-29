@@ -17,12 +17,21 @@ const MAPPING: Record<string, MaterialIconName> = {
   'paperplane.fill': 'send',
   'chevron.left.forwardslash.chevron.right': 'code',
   'chevron.right': 'chevron-right',
+  'chevron.left': 'chevron-left',
   'camera.fill': 'photo-camera',
   'leaf.fill': 'eco',
   'store.fill': 'storefront',
   'person.fill': 'person',
   'clock.fill': 'history',
   'arrow.right.square': 'logout',
+  'arrow.left': 'arrow-back',
+  'arrow.clockwise': 'refresh',
+  'xmark': 'close',
+  'photo.on.rectangle': 'photo-library',
+  'photo': 'photo',
+  'checkmark.circle.fill': 'check-circle',
+  'exclamationmark.triangle.fill': 'warning',
+  'link': 'link',
 };
 
 export type IconSymbolName = keyof typeof MAPPING;

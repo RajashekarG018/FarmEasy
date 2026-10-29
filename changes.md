@@ -1,0 +1,137 @@
+# FarmEasy 2.0 — Technical Change Log & Handover
+
+> Source of truth for agents/maintainers. Last updated: 2026-10-29 (v2.0 auth-removal + redesign release).
+
+## Current architecture (v2.0)
+
+**Authentication has been completely removed.** A farmer opens the app, scans a
+tomato leaf, and gets a result — no login, no roles, no accounts.
+
+```
+mobile/         Expo SDK 54 · React Native 0.81 · TypeScript · Expo Router
+ml-service/     Python · FastAPI · PyTorch (TorchScript MobileNetV2) · CLIP (open_clip)
+supabase/       Content-only PostgreSQL (read via anon key, RLS SELECT-only)
+```
+
+### Pipeline (enforced backend-side, in `ml-service`)
+
+basic upload checks → HSV plant filter → CLIP leaf check → CLIP tomato-crop check
+→ TorchScript inference → OOD gates (entropy / energy / confidence) → rule-based
+symptom verification (top-3 candidates, max 3 questions, one at a time, NO AI) →
+published Supabase content → results. Deterministic fallbacks everywhere; missing
+content shows "information unavailable" — nothing invented.
+
+### Key decisions (approved)
+
+- **D2** History is device-local: `expo-sqlite` + photos copied to
+  `FileSystem.documentDirectory/scans` (`mobile/lib/history.ts`).
+- **D3** Table stays `disease_info` (spec's `diseases` maps to it).
+- **D4** Symptom questions for top-3 candidates: 2 from top + 1 from runner-up
+  (documented deterministic selection, backend `symptom_engine.py`).
+- **D5** Confidence floor lowered 0.85 → 0.62; bands: high ≥ 0.85, medium ≥ 0.75,
+  low ≥ 0.62 (advice attached), < 0.62 hard reject.
+- **D6** Bundle reviewed disease-info + tips pack (`mobile/lib/content.ts`);
+  symptom questions/rules fall back to the Python pack (`symptom_engine.py`).
+- **D7** Legacy `profiles`/`analyses`/trigger/storage bucket left untouched in DB.
+- **D8** `ml-service/app/models/Tomato/tomato_model.pt` is the final checkpoint.
+- **D9** expo-image-picker kept; **D10** English-only.
+
+## What shipped in this release
+
+### ml-service
+- `app/config.py` — auth settings removed; `MAX_UPLOAD_SIZE`, `RATE_LIMIT_PER_MINUTE`,
+  anonymous Supabase content config.
+- `app/api/predict.py` — all JWT code deleted; 503 on missing checkpoint;
+  413/400 handling; validation-first ordering.
+- `app/services/inference.py` — lazy loading (import-safe without weights),
+  recalibrated bands, structured `top_candidates`.
+- `app/services/validation.py` — `ValidationError`, `validate_gate`,
+  fail-closed CLIP policy, warmup hook.
+- `app/services/symptom_engine.py` — DB-driven (Supabase REST + TTL cache),
+  bundled fallback pack, multi-candidate deterministic engine, spec vocabulary
+  (`supports/conflicts/neutral`), per-question explanations.
+- `app/api/symptoms.py` — `GET /symptoms/{slug}`, `POST /symptoms/questions`,
+  `POST /symptoms/verify` (candidates + answers).
+- `app/main.py` — per-IP rate-limit middleware, startup warmup, enriched `/health`.
+- Tests: **40 passing** (`pytest tests/ -x -q`).
+- `.env.example` rewritten (no JWT secret).
+
+### supabase
+- `007_content_schema_hardening.sql` — **additive only**: `symptom_questions`
+  (`unique_key`, `is_active`, `source_url`, `review_status` + partial indexes),
+  `symptom_rules.explanation` (backfilled), `cultivation_tips.review_status/source_url`.
+  Applied steps + verification block documented in-file. **Run it manually in the
+  dashboard** (never applied remotely from this repo).
+
+### mobile
+- Deleted: `(auth)`, `(admin)`, `(shopkeeper)` route groups, `auth-context.tsx`,
+  role types, `modal.tsx`, all unused template components/assets, `scripts/`.
+- `app/_layout.tsx` — plain Stack, anchor `(tabs)`, no guards.
+- `(tabs)`: Home / History / **Profile (new)** — `expo-sqlite` + `expo-file-system`
+  history, clear-data control; camera/library kept via expo-image-picker.
+- `crop-check.tsx` — rebuilt 4-step flow: Capture → Review → Symptom check
+  (one question at a time, progress counter, skip allowed) → Results (verdict
+  banner, evidence panel, sources, uncertainty advice, retake suggestion).
+- History tab reads local DB with thumbnails; `scan-detail.tsx` shows a saved
+  scan with Delete.
+- `constants/theme.ts` — full design-system tokens (`#286747` palette, 8-pt grid,
+  52-pt buttons, 220 ms restrained motion, dark variant derived).
+- `lib/content.ts` — bundled reviewed disease/tips pack + Supabase fetchers.
+- `lib/supabase.ts` — sessions disabled, no auth storage.
+- `npx tsc --noEmit` — **clean**.
+- `package.json` — removed `expo-camera` & `reset-project`; added `expo-sqlite`,
+  `expo-file-system` (legacy FileSystem API imported from `expo-file-system/legacy`).
+
+### Docs
+- Root `README.md` rewritten (correct model path, no-auth architecture, migration order).
+- `docs/supabase-setup.md`, `docs/content-entry-guide.md` (dashboard workflows).
+- `LICENSE` (MIT, matches the README badge). `ml-service/README.md` rewritten.
+
+## Outstanding / manual steps
+
+1. **Apply `supabase/FRESH_INSTALL_content_clean_slate.sql`** in the Supabase
+   SQL editor (the live project only had legacy v1 tables; owner approved
+   dropping them). Expect 10 diseases / 31 questions / 93 rules / 4 tips.
+2. Copy both `.env.example` files → `.env` and fill values
+   (mobile: Supabase URL/anon key + LAN IP of the ML service).
+3. Run `npm install` in `mobile/` on any new machine (node_modules not committed).
+4. Ensure the checkpoint sits at `ml-service/app/models/Tomato/tomato_model.pt`
+   (+ `tomato_classes.json`) — gitignored by design.
+5. `expo start` once to regenerate typed-route definitions (`.expo/types`).
+6. Optional/known issues:
+   - `npm audit` shows advisories inside the upstream Expo/RN dependency tree
+     (not introduced by app code) — review when patched SDK releases land.
+   - Legacy DB tables (`profiles`, `analyses`, trigger, storage bucket) remain
+     (D7). Removing them later is a separate, explicit decision.
+   - CI pipeline and Docker packaging were not part of the approved scope.
+
+## Verification record (this release)
+
+- `ml-service`: `.\venv\Scripts\python.exe -m pytest tests/ -x -q` → **40/40 pass**
+- `mobile`: `npx tsc --noEmit` → **clean**
+- Backend behavior asserted by tests: classifier never runs on rejected/failed
+  validation; noise/synthetic images never fabricate diseases; missing checkpoint
+  → 503; candidate selection & verdict thresholds deterministic; engines degrade
+  to bundled packs without Supabase.
+
+## Mobile dependency audit hardening (npm) + env var fix
+
+- npm audit: 25 advisories (1 critical / 7 high / 10 moderate / 7 low) -> 14
+  (0 critical / 1 high / 3 moderate / 10 low). Steps: npm audit fix (x2, safe
+  in-range bumps incl. critical shell-quote), SDK alignment, package.json
+  "overrides": { "postcss": "^8.5.32" }.
+- SDK drift fixed via `npx expo install --fix`: expo-file-system ~19.0.24,
+  expo-sqlite ~16.0.10 (+ its app.json config plugin added automatically),
+  expo-image-picker ~17.0.11. `npx expo install --check` now passes.
+- image-size@2.0.4 override REFUTED by experiment: Metro consumes v1
+  path-string API; v2 buffer-only API breaks the android export. Reverted;
+  stays at 1.2.1 (build-time only, HIGH label documented).
+- Residual 14 are dev-toolchain packages (Metro/expo CLI/config), none ship
+  in the app bundle or run on-device. deepmerge chain has NO fixed release
+  published upstream; npm's MAJOR-BREAKING suggestions (expo@51 etc.) are
+  resolver noise on SDK 54 - never run `npm audit fix --force` here.
+- Gate: full `npx expo export --platform android` bundle PASSES on final
+  tree; `npx tsc --noEmit` clean.
+- Fixed silent first-run bug found during this: scan screen now accepts BOTH
+  EXPO_PUBLIC_ML_API_URL and the EXPO_PUBLIC_ML_SERVICE_URL name present in
+  the user's existing mobile/.env (mobile/app/crop-check.tsx).
