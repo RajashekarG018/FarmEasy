@@ -3,7 +3,12 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { SymbolWeight } from 'expo-symbols';
 import { ComponentProps } from 'react';
-import { OpaqueColorValue, type StyleProp, type TextStyle } from 'react-native';
+import {
+  ColorValue,
+  OpaqueColorValue,
+  type StyleProp,
+  type TextStyle,
+} from 'react-native';
 
 type MaterialIconName = ComponentProps<typeof MaterialIcons>['name'];
 
@@ -49,9 +54,19 @@ export function IconSymbol({
 }: {
   name: IconSymbolName;
   size?: number;
-  color: string | OpaqueColorValue;
+  // SDK 58 / RN 0.88 tab colors arrive as the strict root ColorValue
+  // (null|number|string|Opaque). Atomic color — cast before the legacy
+  // vector-icons prop, which predates the strict shape.
+  color: ColorValue;
   style?: StyleProp<TextStyle>;
   weight?: SymbolWeight;
 }) {
-  return <MaterialIcons color={color} size={size} name={MAPPING[name]} style={style} />;
+  return (
+    <MaterialIcons
+      color={color as string | OpaqueColorValue}
+      size={size}
+      name={MAPPING[name]}
+      style={style}
+    />
+  );
 }

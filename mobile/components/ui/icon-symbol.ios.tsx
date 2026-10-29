@@ -1,5 +1,5 @@
 import { SymbolView, SymbolViewProps, SymbolWeight } from 'expo-symbols';
-import { StyleProp, ViewStyle } from 'react-native';
+import { ColorValue, StyleProp, ViewStyle } from 'react-native';
 
 export function IconSymbol({
   name,
@@ -10,14 +10,17 @@ export function IconSymbol({
 }: {
   name: SymbolViewProps['name'];
   size?: number;
-  color: string;
+  // SDK 58 / RN 0.88 routes colors through the strict ColorValue type.
+  color: ColorValue;
   style?: StyleProp<ViewStyle>;
   weight?: SymbolWeight;
 }) {
   return (
     <SymbolView
       weight={weight}
-      tintColor={color}
+      // expo-symbols 58.0.4 still types tintColor pre-0.88 (no null|number);
+      // tab colors are plain theme hex strings at runtime.
+      tintColor={color as string}
       resizeMode="scaleAspectFit"
       name={name}
       style={[

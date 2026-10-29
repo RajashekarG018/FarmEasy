@@ -135,3 +135,28 @@ content shows "information unavailable" — nothing invented.
 - Fixed silent first-run bug found during this: scan screen now accepts BOTH
   EXPO_PUBLIC_ML_API_URL and the EXPO_PUBLIC_ML_SERVICE_URL name present in
   the user's existing mobile/.env (mobile/app/crop-check.tsx).
+
+## Expo SDK 54 -> 58 upgrade (branch: upgrade/expo-58)
+
+- Safety snapshot committed BEFORE upgrade (d8fe58c). Rollback = `git checkout main`.
+- Aligned via `npm install expo@^58` + `npx expo install --fix`: expo ~58.0.21,
+  react/react-dom 19.3.0, react-native 0.88.1, typescript ~6.0.3,
+  reanimated 4.7.1 / worklets 0.13.0, all expo-* unified to 58.x.
+- app.json: removed `edgeToEdgeEnabled` + `newArchEnabled` (both removed as
+  config keys in SDK 58; behaviors are now default/mandatory).
+- Code fixes (types only, zero runtime/behavior change):
+  - components/haptic-tab.tsx: type + Pressable now sourced from expo-router's
+    own 58-fork (BottomTabBarButtonProps from 'expo-router/tabs',
+    PlatformPressable from expo-router/build/react-navigation/elements) -
+    @react-navigation/elements types are one specifier behind RN 0.88.
+  - components/ui/icon-symbol{,.ios}.tsx: color prop widened to root
+    ColorValue (strict RN 0.88); cast at the legacy vector-icons / expo-symbols
+    boundaries (ugen proprietary APIs still pre-0.88).
+- Verification: npx tsc --noEmit clean; expo install --check OK;
+  npx expo export --platform android PASSES (Hermes hbc 3.7MB);
+  expo-doctor 20/20. npm audit 14 -> 8; residuals are zod (fix only in zod
+  4.x major, expo CLI pins ^3.25) + deepmerge (no upstream fix) — both
+  dev-toolchain only.
+- DEVICE STEP REQUIRED: update Expo Go app from the store; SDK mismatch will
+  otherwise refuse to load. First `npx expo start` regenerates typed routes
+  (.expo/types). Use `npx expo start -c` if bundler cache misbehaves.
