@@ -175,3 +175,16 @@ content shows "information unavailable" — nothing invented.
   (earlier SDK-58 android export already passed).
 - /v1/models stub confirmed live after user restarted uvicorn (wa 404 noise
   from local OpenAI-style discovery polling is now a clean 200).
+
+## Upload path: no more RN FormData (SDK 58 blocking bug)
+
+- RN 0.88 throws "Unsupported FormDataPart implementation" for the classic
+  { uri, name, type } FormData part -> the scan upload never left the phone;
+  the truthful network at 10.32.167.235:8000 was NOT the failing layer.
+- mobile/app/crop-check.tsx: prediction upload switched to
+  expo-file-system/legacy uploadAsync (MULTIPART, fieldName "file") — native
+  multipart, immune to RN FormData shape changes. 400/503/non-2xx handling
+  migrated to upload.status / JSON.parse(upload.body). Remaining symptom/
+  verify calls stay on fetchWithTimeout (no FormData involved).
+- tsc clean; popup now prints ML URL + raw network reason for any future
+  connectivity diagnosis.

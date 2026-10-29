@@ -13,6 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
+import * as FileSystem from 'expo-file-system/legacy';
 import { Colors, Card, Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
@@ -212,20 +213,26 @@ export default function CropCheckScreen() {
     if (!imageUri) return;
     setAnalyzing(true);
     try {
-      const form = new FormData();
-      // NOTE: no manual Content-Type header — RN sets the multipart boundary.
-      form.append('file', { uri: imageUri, name: 'leaf.jpg', type: 'image/jpeg' } as unknown as Blob);
-
-      const res = await fetchWithTimeout(
+      // SDK 58 (react-native 0.88) no longer accepts the { uri, name, type }
+      // object shape in FormData — building this upload with RN FormData throws
+      // "Unsupported FormDataPart implementation" before any bytes leave the
+      // phone. Use expo-file-system's native multipart upload instead: same
+      // "file" field the backend expects, no RN FormData involved.
+      // (uploadAsync has no client-side timeout; the service bounds requests.)
+      const upload = await FileSystem.uploadAsync(
         `${ML_API_URL}/predict/tomato`,
-        { method: 'POST', headers: { Accept: 'application/json' }, body: form },
-        ANALYZE_TIMEOUT_MS
+        imageUri,
+        {
+          uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+          fieldName: 'file',
+          mimeType: 'image/jpeg',
+        }
       );
 
-      if (res.status === 400) {
+      if (upload.status === 400) {
         let detail = 'The photo could not be validated. Please retake it.';
         try {
-          const err = await res.json();
+          const err = JSON.parse(upload.body);
           if (err?.detail) detail = err.detail;
         } catch {
           // keep default
@@ -233,19 +240,19 @@ export default function CropCheckScreen() {
         Alert.alert('Photo not suitable', detail);
         return;
       }
-      if (res.status === 503) {
+      if (upload.status === 503) {
         Alert.alert(
           'Service busy',
           'The diagnosis service is starting up or its model is unavailable. Please try again in a moment.'
         );
         return;
       }
-      if (!res.ok) {
+      if (upload.status < 200 || upload.status >= 300) {
         Alert.alert('Analysis failed', 'Something went wrong while analyzing the photo. Please try again.');
         return;
       }
 
-      const data = (await res.json()) as PredictionAnalysis;
+      const data = JSON.parse(upload.body) as PredictionAnalysis;
       setAnalysis(data);
       setStep('symptoms');
       setVerifyStage('questions');
