@@ -160,3 +160,18 @@ content shows "information unavailable" — nothing invented.
 - DEVICE STEP REQUIRED: update Expo Go app from the store; SDK mismatch will
   otherwise refuse to load. First `npx expo start` regenerates typed routes
   (.expo/types). Use `npx expo start -c` if bundler cache misbehaves.
+
+## expo start web pre-bundle failure (wa-sqlite.wasm) fixed
+
+- Scope: web target was a template leftover; product is mobile-only.
+- app.json: removed the "web" block -> expo start no longer pre-bundles the
+  router-server static render (render.js / static-tmp error page), which was
+  the only step that hit the wasm resolver gap and failed at boot.
+- metro.config.js: added with config.resolver.assetExts.push("wasm") so the
+  web tree would even resolve expo-sqlite/web/wa-sqlite/wa-sqlite.wasm if the
+  web target is ever restored.
+- Verified with an isolated dev-server boot on port 8082: clean startup,
+  zero bundling attempts, no wasm error. Android/native path unchanged
+  (earlier SDK-58 android export already passed).
+- /v1/models stub confirmed live after user restarted uvicorn (wa 404 noise
+  from local OpenAI-style discovery polling is now a clean 200).
