@@ -15,6 +15,16 @@ app.include_router(predict.router)
 app.include_router(symptoms.router)
 
 
+# ── OpenAI-compat discovery stub ─────────────────────────────────────────────
+# Local AI tooling polls localhost for OpenAI-style endpoints (GET /v1/models).
+# This service is deliberately LLM-free (fully deterministic pipeline), so the
+# truthful response is an empty model list — turns recurring 404 log noise
+# into a clean 200 without offering any LLM capability.
+@app.get("/v1/models")
+async def openai_models_discovery_stub() -> dict:
+    return {"object": "list", "data": []}
+
+
 # ── Simple per-minute rate limit (protects the CPU-bound inference path) ─────
 
 class RateLimitMiddleware:

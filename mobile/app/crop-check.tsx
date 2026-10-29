@@ -289,11 +289,12 @@ export default function CropCheckScreen() {
       setDiseaseInfo(info);
     } catch (err) {
       const aborted = err instanceof Error && err.name === 'AbortError';
+      const reason = err instanceof Error ? err.message : String(err);
       Alert.alert(
         'Connection problem',
         aborted
-          ? 'The analysis took too long. Make sure the FarmEasy service is running, then try again.'
-          : 'Could not reach the diagnosis service. Make sure the FarmEasy service is running on your computer and try again.'
+          ? `The analysis took too long (service: ${ML_API_URL}). Make sure the FarmEasy service is running, then try again.`
+          : `Could not reach the diagnosis service at ${ML_API_URL}.\n\nNetwork reason: ${reason}`
       );
     } finally {
       setAnalyzing(false);
