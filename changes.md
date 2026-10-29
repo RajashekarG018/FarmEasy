@@ -188,3 +188,22 @@ content shows "information unavailable" — nothing invented.
   verify calls stay on fetchWithTimeout (no FormData involved).
 - tsc clean; popup now prints ML URL + raw network reason for any future
   connectivity diagnosis.
+
+## Validator instrumentation + offline probe (real-leaf false rejection)
+
+- Symptom: phone scans of real leaves get the "not a leaf" popup; non-leaf test
+  images are also correctly rejected (pipeline integrity confirmed).
+- Evidence so far: CLIP checkpoint Laion-ViT-B-32 verified TRAINED and healthy
+  (text geometry: leaf~green-leaves 0.862, leaf~sports-car 0.705, raw norm 8.5;
+  image ordering sensible). Weights cached 577 MB safetensors. The gates
+  themselves are sound: HSV 5% / leaf 0.30 / tomato 0.20.
+- app/services/validation.py: INFO metrics now logged at every gate (HSV
+  plant_ratio, CLIP leaf_prob + top non-leaf label, CLIP tomato_prob + top
+  other-crop label) so every rejected upload prints exact numbers to the
+  uvicorn console. Tests 40/40 pass.
+- NEW ml-service/probe_validation.py: offline probe - runs any photo through
+  all three gates and prints every per-label probability. Usage: from
+  ml-service, .\venv\Scripts\python.exe probe_validation.py photo1.jpg photo2.jpg
+- Next data needed from user: one of (a) console lines after rescan post
+  restart, or (b) leaf photos copied into .\test-photos\ for offline probe, or
+  (c) exact popup wording (distinguishes HSV vs CLIP-leaf vs CLIP-crop gate).

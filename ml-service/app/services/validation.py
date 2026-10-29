@@ -195,6 +195,7 @@ class ImageValidationService:
 
         plant_pixels = is_plant_hue & is_saturated & is_bright
         plant_ratio = np.sum(plant_pixels) / plant_pixels.size
+        logger.info("HSV pre-filter: plant_ratio=%.3f (threshold %.2f)", plant_ratio, MIN_PLANT_PIXEL_RATIO)
 
         if plant_ratio < MIN_PLANT_PIXEL_RATIO:
             return False, (
@@ -218,10 +219,12 @@ class ImageValidationService:
 
         probs = similarity[0].cpu().numpy()
         leaf_prob = float(probs[:_NUM_LEAF_LABELS].sum())
+        logger.info("CLIP leaf check: leaf_prob=%.3f (threshold %.2f)", leaf_prob, LEAF_CONFIDENCE_THRESHOLD)
 
         non_leaf_probs = probs[_NUM_LEAF_LABELS:]
         best_idx = int(non_leaf_probs.argmax())
         best_label = NON_LEAF_LABELS[best_idx]
+        logger.info("CLIP leaf check: top non-leaf label '%s' p=%.3f", best_label, float(non_leaf_probs[best_idx]))
 
         return leaf_prob, best_label
 
@@ -243,10 +246,12 @@ class ImageValidationService:
 
         probs = similarity[0].cpu().numpy()
         tomato_prob = float(probs[:_NUM_TOMATO_LABELS].sum())
+        logger.info("CLIP crop check: tomato_prob=%.3f (threshold %.2f)", tomato_prob, TOMATO_CONFIDENCE_THRESHOLD)
 
         other_probs = probs[_NUM_TOMATO_LABELS:]
         best_idx = int(other_probs.argmax())
         best_label = NON_TOMATO_CROP_LABELS[best_idx]
+        logger.info("CLIP crop check: top other-crop label '%s' p=%.3f", best_label, float(other_probs[best_idx]))
 
         return tomato_prob, best_label
 
