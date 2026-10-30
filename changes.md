@@ -207,3 +207,34 @@ content shows "information unavailable" — nothing invented.
 - Next data needed from user: one of (a) console lines after rescan post
   restart, or (b) leaf photos copied into .\test-photos\ for offline probe, or
   (c) exact popup wording (distinguishes HSV vs CLIP-leaf vs CLIP-crop gate).
+
+## ROOT CAUSE FOUND & FIXED: CLIP softmax was missing the logit scale
+
+- The leaf gate rejected EVERY real leaf (probe on 4 real photos:
+  leaf_prob 0.27-0.28, flat 12-label distribution).
+- Cause: both CLIP gates computed softmax(image @ text_labels) WITHOUT
+  CLIP's learned temperature (logit_scale.exp() ~= 100). Without it the
+  softmax is x100 too soft: real-leaf cosine gaps (0.31 vs 0.13) collapse
+  into near-uniform probabilities (~0.28 sum of 3 leaf labels < 0.30 gate).
+  The tomato gate "passed" only because 3-of-9 uniform == 0.33 > 0.20.
+- Model weights, preprocessing, tokenizer all verified healthy
+  (text geometry leaf-green-leaves 0.862, weights byte-identical to fresh load).
+- FIXES in app/services/validation.py:
+  1. Both _clip_leaf_probability and _clip_crop_probability now multiply
+     cosine logits by model.logit_scale.exp() (the standard CLIP zero-shot
+     formulation).
+  2. Stage-2 3rd tomato prompt rewritten to name real disease patterns:
+     "a tomato plant leaf covered in powdery mildew or spots" - a real
+     tomato leaf with powdery mildew previously scored tomato_prob 0.121
+     (CLIP matched it to "a potato leaf" 0.849); with the new wording 0.693.
+- Root cause was invisible to the earlier test suite because every CLIP
+  validation test used synthetic images (flat scores) - all 40 tests passed
+  even while every real photo was rejected.
+- tests/test_api.py: synthetic-green rejection assertion now also accepts the
+  crop-gate message ("appears to be a plant, but does not look like a tomato
+  leaf (resembles lawn grass or weed)") - the accurate verdict for
+  plant-like synthetics, still HTTP 400.
+- VERIFICATION: probe_validation.py on the 4 real test_photos ->
+  leaf_prob 1.000 on all, tomato_prob 0.357/0.466/0.977/0.693, 4/4 Overall
+  PASS. Full pytest 40/40. Offline prompt A/B: mildew wording istock
+  0.121->0.693 (B), leaflets wording insufficient alone (0.176).

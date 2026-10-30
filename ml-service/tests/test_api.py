@@ -73,10 +73,17 @@ def test_predict_tomato_rejects_synthetic_image():
     )
     assert response.status_code == 400
     detail = response.json()["detail"].lower()
+    # Rejection may come from either CLIP gate:
+    #   leaf gate  -> "does not appear ..." / "it looks more like ..."
+    #   crop gate  -> "appears to be a plant, but does not look like a
+    #                 tomato leaf (resembles ...)" - the corrected logit
+    #                 temperature makes the crop check the accurate verdict
+    #                 for plant-like synthetics that are not tomato.
     assert (
         "does not appear" in detail
         or "could not be identified" in detail
         or "not a" in detail
+        or "does not look like" in detail
     ), f"Unexpected error message: {detail}"
 
 

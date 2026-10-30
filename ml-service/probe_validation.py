@@ -58,7 +58,9 @@ def clip_table(
     with torch.no_grad():
         image_features = validation_service._model.encode_image(image_input)
         image_features /= image_features.norm(dim=-1, keepdim=True)
-        probs = (image_features @ text_features.T).softmax(dim=-1)[0]
+        # Mirror the service: CLIP zero-shot applies the learned temperature.
+        logit_scale = validation_service._model.logit_scale.exp()
+        probs = (logit_scale * image_features @ text_features.T).softmax(dim=-1)[0]
     return list(zip(labels, (float(p) for p in probs)))
 
 

@@ -72,10 +72,14 @@ ALL_LEAF_LABELS = LEAF_LABELS + NON_LEAF_LABELS
 _NUM_LEAF_LABELS = len(LEAF_LABELS)
 
 # ─── Stage 2: Tomato Leaf vs Other Crops Zero-Shot Labels ─────────────────────
+# The third prompt names the disease patterns users actually photograph
+# (powdery mildew, lesions). Empirically validated: a real tomato leaf covered
+# in powdery mildew scores 0.69 with this wording vs 0.12 with the previous
+# generic "diseased" phrasing (which CLIP attributed to "a potato leaf").
 TOMATO_LABELS = [
     "a photograph of a tomato leaf",
     "a close-up photograph of tomato foliage with leaflets",
-    "a photograph of a diseased tomato plant leaf",
+    "a photograph of a tomato plant leaf covered in powdery mildew or spots",
 ]
 
 NON_TOMATO_CROP_LABELS = [
@@ -213,8 +217,12 @@ class ImageValidationService:
         with torch.no_grad():
             image_features = self._model.encode_image(image_input)
             image_features /= image_features.norm(dim=-1, keepdim=True)
+            # CLIP zero-shot needs the learned temperature on the logits;
+            # without it the softmax is x100 too soft (probabilities collapse
+            # to near-uniform) and real leaves fall just below the gate.
+            logit_scale = self._model.logit_scale.exp()
             similarity = (
-                image_features @ self._leaf_text_features.T
+                logit_scale * image_features @ self._leaf_text_features.T
             ).softmax(dim=-1)
 
         probs = similarity[0].cpu().numpy()
@@ -240,8 +248,12 @@ class ImageValidationService:
         with torch.no_grad():
             image_features = self._model.encode_image(image_input)
             image_features /= image_features.norm(dim=-1, keepdim=True)
+            # Same temperature correction as the leaf check (this method
+            # previously relied on the crop gate sitting below uniform
+            # chance, which masked the missing logit scale).
+            logit_scale = self._model.logit_scale.exp()
             similarity = (
-                image_features @ self._crop_text_features.T
+                logit_scale * image_features @ self._crop_text_features.T
             ).softmax(dim=-1)
 
         probs = similarity[0].cpu().numpy()
