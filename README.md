@@ -1,239 +1,156 @@
-<div align="center">
+# FarmEasy 2.0 🌾
 
-# 🍅 FarmEasy 2.0
-
-**AI-powered tomato crop disease detection for smallholder farmers.**  
-Scan a leaf → get instant diagnosis → act fast.
-
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Expo SDK](https://img.shields.io/badge/Expo-SDK%2053-black.svg?logo=expo)](https://expo.dev)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115-green.svg?logo=fastapi)](https://fastapi.tiangolo.com)
-[![Supabase](https://img.shields.io/badge/Supabase-Auth%20%2B%20DB-3ECF8E.svg?logo=supabase)](https://supabase.io)
-
-</div>
-
----
-
-## 📱 What is FarmEasy?
-
-FarmEasy is a mobile application (React Native + Expo) that lets a farmer take a photo of a tomato leaf and receive an instant AI-driven disease diagnosis with actionable treatment guidance — no internet agronomist required.
-
-**Current Version (v1.0 — Tomato Only)**
-- 📸 **Scan** — take a photo or pick one from your gallery (no forced cropping)
-- 🔬 **Diagnose** — the on-premise FastAPI ML service classifies the leaf disease
-- 📋 **Act** — get a clear action plan and treatment guidance on-screen
-- 🔐 **Secure** — Supabase Auth + row-level security; all analysis history saved per user
-
----
-
-## 🏗️ Architecture
+A professional, offline-tolerant **tomato leaf disease detection** app for farmers.
+**No accounts, no sign-in** — a farmer opens the app, scans an image, and gets a result.
 
 ```
-┌─────────────────────────────────────┐
-│  Mobile App  (Expo / React Native)  │
-│  mobile/                            │
-└──────────────┬──────────────────────┘
-               │ REST (multipart/form-data)
-               ▼
-┌─────────────────────────────────────┐
-│  ML Service  (FastAPI + PyTorch)    │
-│  ml-service/                        │
-│  • /predict/tomato                  │
-│  • TorchScript model inference      │
-└──────────────┬──────────────────────┘
-               │ PostgreSQL / Auth / Storage
-               ▼
-┌─────────────────────────────────────┐
-│  Supabase (Auth · DB · Storage)     │
-└─────────────────────────────────────┘
+mobile (Expo + RN + TS)  →  ml-service (FastAPI + PyTorch)  →  Supabase content DB
+     scan a leaf               validate → classify                published disease
+                               → verify symptoms (rules, no AI)   info + tips only
 ```
+
+- **Detection** — MobileNetV2 TorchScript checkpoint, OCR-free real inference on CPU.
+- **Validation-first** — HSV plant filter + CLIP zero-shot leaf/crop checks gate the
+  classifier; the model **never** runs on an unvalidated image (enforced server-side).
+- **Symptom verification** — deterministic rule engine (NO LLM/AI): up to 3 questions,
+  one at a time, reconciled against the model's top-3 candidates.
+- **Content** — disease info / tips live in Supabase (`PostgreSQL`) and are read
+  anonymously; a reviewed bundled pack keeps the app useful offline.
+- **History** — stored **only on the device** (SQLite + app-private photos).
 
 ---
 
-## 🚀 Getting Started
+## Repository layout
 
-### Prerequisites
+| Path | Purpose |
+|---|---|
+| `mobile/` | Expo Router app (10 tomato classes, 4-step scan flow, 3 tabs) |
+| `ml-service/` | FastAPI service: validation, inference, deterministic symptom engine |
+| `supabase/` | Ordered SQL migrations (002 … 007) — content DB only |
+| `docs/` | Supabase setup + content-entry guides |
 
-| Tool | Version |
-|------|---------|
-| Node.js | ≥ 20 |
-| Python | 3.11 – 3.13 |
-| Expo Go | Latest (iOS / Android) |
+**Current disease classes** — `early-blight`, `late-blight`, `bacterial-spot`,
+`leaf-mold`, `septoria-leaf-spot`, `spider-mites`, `target-spot`,
+`yellow-leaf-curl-virus`, `mosaic-virus`, `healthy`.
 
 ---
 
-### 1. Clone the repository
+## Quick Start
 
-```bash
-git clone https://github.com/<your-username>/FarmEasy2.0.git
-cd FarmEasy2.0
-```
-
-### 2. ML Service
+### 1. ML Service (Python 3.10+)
 
 ```bash
 cd ml-service
-
-# Create and activate virtual environment
 python -m venv venv
-# Windows
-venv\Scripts\activate
-# macOS / Linux
-source venv/bin/activate
-
-# Install dependencies
+.\venv\Scripts\activate            # Windows  (source venv/bin/activate on POSIX)
 pip install -r requirements.txt
+copy .env.example .env             # and fill values
 
-# Copy the env template and fill in your values
-cp .env.example .env
+# REQUIRED: place the supplied checkpoint at:
+#   ml-service/app/models/Tomato/tomato_model.pt        (TorchScript, 10 classes)
+#   ml-service/app/models/Tomato/tomato_classes.json    (class-name list)
+# `models/` and `*.pt` are gitignored — never commit weights.
 
-# Start the server
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-> ⚠️ **Models not included.** Place your trained TorchScript model at  
-> `ml-service/models/tomato/tomato_model.pt` and class map at  
-> `ml-service/models/tomato/tomato_classes.json`.
+Run tests:
 
-### 3. Mobile App
+```bash
+.\venv\Scripts\python.exe -m pytest tests/ -x -q
+```
+
+### 2. Mobile App (Node 18+, SDK 54)
 
 ```bash
 cd mobile
-
-# Install dependencies
 npm install
-
-# Copy the env template and fill in your values
-cp .env.example .env
-
-# Start Expo
-npm run start
+copy .env.example .env             # EXPO_PUBLIC_SUPABASE_URL / _ANON_KEY / EXPO_PUBLIC_ML_API_URL
+npx expo start
 ```
 
-Scan the QR code with Expo Go on your phone.  
-Make sure `EXPO_PUBLIC_ML_SERVICE_URL` points to your machine's LAN IP (not `localhost`).
+Use your LAN IP in `EXPO_PUBLIC_ML_API_URL` for physical devices
+(e.g. `http://192.168.1.10:8000`). Run `npx tsc --noEmit` for type checks.
+
+### 3. Supabase (Content Database)
+
+**Two paths, pick the one matching your project:**
+
+- **Option A — your DB only contains legacy v1 tables** (profiles / crops /
+  analyses / old users): run the single
+  **`supabase/FRESH_INSTALL_content_clean_slate.sql`** in the SQL editor.
+  It drops the legacy tables (owner-approved cleanup), creates the final content
+  schema, seeds 10 diseases + 31 symptom questions + 93 rules + 4 tips, and sets
+  read-only anon policies. Safe to re-run.
+- **Option B — content migrations were already applied**: run
+  `supabase/007_content_schema_hardening.sql` (additive hardening) and optionally
+  re-resume the older files:
+
+  ```
+  supabase/003_disease_knowledge.sql     → disease_info + questions/rules (IF NOT EXISTS)
+  supabase/004_symptom_questions.sql     → more symptom seed content
+  supabase/005_cultivation_tips.sql      → home-screen tips
+  supabase/006_public_read_policies.sql  → anon SELECT policies on content tables
+  supabase/007_content_schema_hardening.sql → review_status / is_active / source_url / unique_key
+  ```
+
+Then insert credentials into the `.env` files (see `docs/supabase-setup.md`), and
+maintain content through the Supabase dashboard (see `docs/content-entry-guide.md`).
 
 ---
 
-## 🌿 Supported Diseases (v1.0)
+## The Scan Pipeline (spec §3 — enforced server-side)
 
-| Class | Common Name |
-|-------|-------------|
-| `tomato_bacterial_spot` | Bacterial Spot |
-| `tomato_early_blight` | Early Blight |
-| `tomato_late_blight` | Late Blight |
-| `tomato_leaf_mold` | Leaf Mold |
-| `tomato_septoria_leaf_spot` | Septoria Leaf Spot |
-| `tomato_spider_mites` | Spider Mites (Two-Spotted) |
-| `tomato_healthy` | Healthy Leaf ✅ |
+1. **Basic checks** — upload size/content-type, decode, min/max dimensions.
+2. **Leaf validation** — HSV plant-pixel filter, then CLIP zero-shot leaf check.
+3. **Crop validation** — CLIP tomato-vs-other-crops zero-shot check.
+4. **Prediction** — TorchScript MobileNetV2; OOD gates: entropy ≤ 1.5, max-logit ≥ 4.0,
+   confidence floor 0.62 (fails closed, never invents a diagnosis).
+5. **Symptom verification** — deterministic rules on the model's top-3 candidates;
+   verdicts `CONFIRMED / SUPPORTED / INCONCLUSIVE / CONFLICTING`; evidence is reported
+   **separately** from the model score (never merged).
+6. **Content results** — published disease info from Supabase; missing/unpublished
+   content shows an explicit *"information unavailable"* state — nothing is invented.
 
----
+Confidence bands: `high ≥ 0.85` · `medium ≥ 0.75` · `low ≥ 0.62` (with uncertainty
+advice) · `< 0.62` → hard reject with actionable guidance.
 
-## 📁 Project Structure
+## API
 
-```
-FarmEasy2.0/
-├── mobile/                  # Expo React Native app
-│   ├── app/                 # Expo Router screens
-│   │   ├── (tabs)/          # Home, History, Profile tabs
-│   │   └── crop-check.tsx   # Scan & results screen
-│   ├── components/          # Reusable UI components
-│   ├── constants/           # Theme, colors, config
-│   ├── contexts/            # Auth context
-│   ├── hooks/               # Custom hooks
-│   └── lib/                 # Supabase client
-│
-├── ml-service/              # FastAPI inference server
-│   ├── app/
-│   │   ├── api/             # Route handlers
-│   │   ├── services/        # Inference logic
-│   │   ├── schemas/         # Pydantic models
-│   │   └── config.py        # Settings
-│   ├── models/              # ⚠️ Not in git — add your own
-│   └── tests/               # Pytest test suite
-│
-└── supabase/                # SQL migrations
-    ├── 001_initial_schema.sql
-    └── 002_restrict_crop_names.sql
-```
+| Endpoint | Purpose |
+|---|---|
+| `POST /predict/tomato` | validate + classify an uploaded leaf image |
+| `GET  /symptoms/{slug}` | symptom questions for one disease |
+| `POST /symptoms/questions` | deterministic top-3 candidate question selection (max 3) |
+| `POST /symptoms/verify` | rule-based evidence assessment (no AI) |
+| `GET  /health` | model + validator + content source status |
 
----
+Rate-limited (per-IP, `/predict` + `/symptoms`); uploads capped at 10 MB.
+**No authentication exists** — the service exposes no user data and Supabase grants
+anon **read-only** access to published content tables.
 
-## 🧪 Running Tests
+## Design System
 
-```bash
-# ML Service
-cd ml-service
-venv\Scripts\activate   # or source venv/bin/activate
-pytest tests/ -v
+`#286747` botanical green · `#F7F8F5` background · `#FFFFFF` surfaces ·
+`#202720 / #68736A` text · `#E3E7E1` borders · 8-pt spacing grid · 180–250 ms
+transitions · no neon/glassmorphism/heavy shadows. Amber/red reserved for genuine
+warnings and errors. Tokens live in `mobile/constants/theme.ts`.
 
-# Mobile TypeScript check
-cd mobile
-npx tsc --noEmit
-```
+## Security notes
 
----
+- FarmEasy **removed authentication entirely** (product decision); legacy
+  `profiles`/`analyses` tables and the storage bucket remain in the DB but unused
+  code paths were deleted from the app and service.
+- Only the public anon key ships in the app; RLS restricts it to `SELECT` on
+  published content rows.
+- Image validation **fails closed**: if the CLIP validator is unavailable, uploads
+  are rejected with a clear message rather than silently classified.
 
-## 🔐 Environment Variables
+## Handover notes
 
-### `mobile/.env`  (copy from `.env.example`)
-
-| Variable | Description |
-|----------|-------------|
-| `EXPO_PUBLIC_SUPABASE_URL` | Your Supabase project URL |
-| `EXPO_PUBLIC_SUPABASE_ANON_KEY` | Supabase anonymous public key |
-| `EXPO_PUBLIC_ML_SERVICE_URL` | Full URL to the FastAPI service (e.g. `http://192.168.x.x:8000`) |
-
-### `ml-service/.env`  (copy from `.env.example`)
-
-| Variable | Description |
-|----------|-------------|
-| `SUPABASE_JWT_SECRET` | Used to verify user JWTs (optional for local dev) |
-| `MAX_UPLOAD_MB` | Maximum image upload size in MB (default: 5) |
-
----
-
-## 🗺️ Roadmap
-
-### v1.1 — Multi-Crop Support
-- Add **Paddy / Rice** disease detection (model training in progress)
-- Add **Chilli / Pepper** disease detection
-- Leaf-Guard validation layer — reject non-leaf images before inference
-- Per-crop onboarding and tips
-
-### v1.2 — Disease-Based Shop Filtering
-- Integrated marketplace showing **local agrochemical shops** that stock the treatment for the detected disease
-- Filter by pincode / taluk / district
-- Distance-based sorting using device GPS
-- Direct call / WhatsApp link to the shop
-
-### v1.3 — Voice Assistant with Regional Language Support
-- Speak your query, get results read back in your language
-- Initial language targets: **Kannada, Telugu, Tamil, Hindi**
-- Uses **on-device speech recognition** (Expo Speech / Whisper) + **TTS** (Google Cloud TTS / eSpeak)
-- Summarises the diagnosis in simple regional-language sentences
-- Future: voice-guided step-by-step treatment instructions
-
-### v2.0 — Precision Farming Suite
-- Satellite-based crop health maps (NDVI integration)
-- Weather-aware disease risk forecasting
-- Community forum for farmers (peer advice)
-- Offline-capable model inference (TFLite / CoreML export)
-
----
-
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create a feature branch: `git checkout -b feature/my-feature`
-3. Commit your changes: `git commit -m 'feat: add my feature'`
-4. Push: `git push origin feature/my-feature`
-5. Open a Pull Request
-
-Please follow [Conventional Commits](https://www.conventionalcommits.org/) for commit messages.
-
----
-
-## 📜 License
-
-MIT © 2024 FarmEasy Contributors
+- `changes.md` is the living handoff document (what shipped, what's pending).
+- Model assets are gitignored: new machines must copy the checkpoint in
+  (path above). Every other dependency comes from `requirements.txt` / `npm`.
+- `.env.example` files document every variable in both apps.
+- Known non-blocking item: `npm audit` reports advisories inside the upstream
+  React Native/Expo dependency tree — review when Expo ships patched releases.

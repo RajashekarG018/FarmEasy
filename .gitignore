@@ -6,7 +6,7 @@
 .env
 .env.*
 !.env.example
-
+test_photos/
 # ── Python ────────────────────────────────────────────────────────────────────
 __pycache__/
 *.py[cod]
@@ -77,6 +77,12 @@ app-example/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# ── Markdown documentation ────────────────────────────────────────────────────
+# Only README files are tracked. Working notes / living docs / guides
+# (changes.md, docs/*.md) are local-only and must never pollute the repo.
+*.md
+!README.md
 
 # ── Logs ──────────────────────────────────────────────────────────────────────
 *.log

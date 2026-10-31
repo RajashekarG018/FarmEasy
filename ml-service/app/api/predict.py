@@ -1,72 +1,24 @@
-from fastapi import APIRouter, UploadFile, File, HTTPException, Depends
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+"""
+Prediction API Router.
+
+POST /predict/{crop} — validate then classify an uploaded leaf image.
+
+Authentication has been fully removed from FarmEasy: the endpoint is open.
+The app carries no user identity, so no token verification exists here.
+
+Guarantees (spec §3):
+- The disease classifier is only invoked AFTER validation succeeds.
+- Rejections always carry an actionable, user-safe message.
+- A missing/incompatible checkpoint yields 503 — never a fake prediction.
+"""
+
+from fastapi import APIRouter, UploadFile, File, HTTPException
 from app.schemas.prediction import PredictionResponse
-from app.services.inference import inference_service, SUPPORTED_CROPS
+from app.services.inference import inference_service, ModelUnavailableError, SUPPORTED_CROPS
+from app.services.validation import ValidationError
 from app.config import settings
-import hmac
-import hashlib
-import base64
-import json
-import time
 
 router = APIRouter(prefix="/predict", tags=["Prediction"])
-
-security = HTTPBearer(auto_error=False)
-
-def base64url_decode(input_str: str) -> bytes:
-    # Add padding if needed
-    rem = len(input_str) % 4
-    if rem > 0:
-        input_str += "=" * (4 - rem)
-    # base64url uses '-' instead of '+' and '_' instead of '/'
-    return base64.urlsafe_b64decode(input_str)
-
-def verify_jwt_token(token: str, secret: str) -> dict | None:
-    try:
-        parts = token.split(".")
-        if len(parts) != 3:
-            return None
-        header_b64, payload_b64, signature_b64 = parts
-        
-        # Verify signature if secret is configured
-        if secret:
-            msg = f"{header_b64}.{payload_b64}".encode("utf-8")
-            key = secret.encode("utf-8")
-            sig = base64url_decode(signature_b64)
-            expected_sig = hmac.new(key, msg, hashlib.sha256).digest()
-            if not hmac.compare_digest(sig, expected_sig):
-                return None
-        
-        payload_bytes = base64url_decode(payload_b64)
-        payload = json.loads(payload_bytes.decode("utf-8"))
-        
-        # Check expiration claim if present
-        if "exp" in payload and payload["exp"] < time.time():
-            return None
-            
-        return payload
-    except Exception:
-        return None
-
-async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)) -> dict:
-    if not settings.require_auth:
-        return {"sub": "anonymous"}
-        
-    if not credentials or not credentials.credentials:
-        raise HTTPException(
-            status_code=401,
-            detail="Missing or invalid authentication token."
-        )
-        
-    token = credentials.credentials
-    user_data = verify_jwt_token(token, settings.supabase_jwt_secret)
-    if not user_data:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid or expired authentication token."
-        )
-        
-    return user_data
 
 
 async def _read_upload(file: UploadFile) -> bytes:
@@ -78,7 +30,10 @@ async def _read_upload(file: UploadFile) -> bytes:
         if file.size is not None and file.size > settings.max_upload_size:
             raise HTTPException(
                 status_code=413,
-                detail=f"Upload payload size exceeds maximum limit of {settings.max_upload_size // (1024 * 1024)}MB."
+                detail=(
+                    "Upload payload size exceeds maximum limit of "
+                    f"{settings.max_upload_size // (1024 * 1024)}MB."
+                ),
             )
 
         contents = b""
@@ -91,7 +46,10 @@ async def _read_upload(file: UploadFile) -> bytes:
             if len(contents) > settings.max_upload_size:
                 raise HTTPException(
                     status_code=413,
-                    detail=f"Upload payload size exceeds maximum limit of {settings.max_upload_size // (1024 * 1024)}MB."
+                    detail=(
+                        "Upload payload size exceeds maximum limit of "
+                        f"{settings.max_upload_size // (1024 * 1024)}MB."
+                    ),
                 )
     except HTTPException:
         raise
@@ -102,44 +60,46 @@ async def _read_upload(file: UploadFile) -> bytes:
 
 
 @router.post("/{crop}", response_model=PredictionResponse)
-async def predict_disease_for_crop(
-    crop: str,
-    file: UploadFile = File(...),
-    current_user: dict = Depends(get_current_user)
-):
+async def predict_disease_for_crop(crop: str, file: UploadFile = File(...)):
     """
-    Receive a crop/leaf image and return a disease prediction for the specified crop.
+    Receive a crop/leaf image and return a disease prediction for the crop.
     Supported crops: tomato.
     """
     crop_lower = crop.lower()
     if crop_lower not in SUPPORTED_CROPS:
         raise HTTPException(
             status_code=404,
-            detail=f"Crop '{crop}' is not supported. Supported crops: {', '.join(SUPPORTED_CROPS)}."
+            detail=(
+                f"Crop '{crop}' is not supported. "
+                f"Supported crops: {', '.join(SUPPORTED_CROPS)}."
+            ),
         )
 
     contents = await _read_upload(file)
 
     try:
-        prediction = await inference_service.predict_image(contents, crop_lower)
-        return prediction
+        return await inference_service.predict_image(contents, crop_lower)
+    except ValidationError as ve:
+        # Validation failure — the classifier was NEVER run.
+        raise HTTPException(status_code=400, detail=str(ve))
+    except ModelUnavailableError as mue:
+        # Checkpoint missing/incompatible — fail loudly, never fabricate.
+        raise HTTPException(
+            status_code=503,
+            detail="Disease model is temporarily unavailable. Please try again later.",
+        )
     except ValueError as ve:
+        # OOD gates / bad crop input.
         raise HTTPException(status_code=400, detail=str(ve))
     except Exception:
-        # Hide internal stack traces as per SECURITY.md
+        # Hide internal stack traces from users.
         raise HTTPException(status_code=500, detail="Internal ML processing error.")
 
 
 @router.post("", response_model=PredictionResponse)
-async def predict_disease_legacy(
-    file: UploadFile = File(...),
-    current_user: dict = Depends(get_current_user)
-):
-    """
-    Legacy endpoint kept for backward compatibility.
-    Clients should migrate to POST /predict/{crop}.
-    """
+async def predict_disease_legacy(file: UploadFile = File(...)):
+    """Legacy endpoint. Clients should migrate to POST /predict/{crop}."""
     raise HTTPException(
         status_code=400,
-        detail="Please specify a crop: POST /predict/tomato."
+        detail="Please specify a crop: POST /predict/tomato.",
     )

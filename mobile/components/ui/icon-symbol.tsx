@@ -3,7 +3,12 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { SymbolWeight } from 'expo-symbols';
 import { ComponentProps } from 'react';
-import { OpaqueColorValue, type StyleProp, type TextStyle } from 'react-native';
+import {
+  ColorValue,
+  OpaqueColorValue,
+  type StyleProp,
+  type TextStyle,
+} from 'react-native';
 
 type MaterialIconName = ComponentProps<typeof MaterialIcons>['name'];
 
@@ -17,12 +22,21 @@ const MAPPING: Record<string, MaterialIconName> = {
   'paperplane.fill': 'send',
   'chevron.left.forwardslash.chevron.right': 'code',
   'chevron.right': 'chevron-right',
+  'chevron.left': 'chevron-left',
   'camera.fill': 'photo-camera',
   'leaf.fill': 'eco',
   'store.fill': 'storefront',
   'person.fill': 'person',
   'clock.fill': 'history',
   'arrow.right.square': 'logout',
+  'arrow.left': 'arrow-back',
+  'arrow.clockwise': 'refresh',
+  'xmark': 'close',
+  'photo.on.rectangle': 'photo-library',
+  'photo': 'photo',
+  'checkmark.circle.fill': 'check-circle',
+  'exclamationmark.triangle.fill': 'warning',
+  'link': 'link',
 };
 
 export type IconSymbolName = keyof typeof MAPPING;
@@ -40,9 +54,19 @@ export function IconSymbol({
 }: {
   name: IconSymbolName;
   size?: number;
-  color: string | OpaqueColorValue;
+  // SDK 58 / RN 0.88 tab colors arrive as the strict root ColorValue
+  // (null|number|string|Opaque). Atomic color — cast before the legacy
+  // vector-icons prop, which predates the strict shape.
+  color: ColorValue;
   style?: StyleProp<TextStyle>;
   weight?: SymbolWeight;
 }) {
-  return <MaterialIcons color={color} size={size} name={MAPPING[name]} style={style} />;
+  return (
+    <MaterialIcons
+      color={color as string | OpaqueColorValue}
+      size={size}
+      name={MAPPING[name]}
+      style={style}
+    />
+  );
 }
