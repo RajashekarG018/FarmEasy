@@ -64,16 +64,30 @@ class TestGetQuestions:
 
 @pytest.mark.anyio
 class TestCandidateQuestionSelection:
-    """Deterministic top-candidate question selection."""
+    """Deterministic round-robin top-candidate question selection."""
 
-    async def test_selects_two_top_one_runner_up(self, no_supabase):
+    async def test_round_robin_one_each_then_second_each(self, no_supabase):
         candidates = [
             {"slug": "early-blight", "score": 0.70},
             {"slug": "late-blight", "score": 0.15},
         ]
         qs = await get_questions_for_candidates(candidates, max_questions=3)
         slugs = [q["disease_slug"] for q in qs]
-        assert slugs == ["early-blight", "early-blight", "late-blight"]
+        assert slugs == ["early-blight", "late-blight", "early-blight"]
+
+    async def test_two_per_top_three(self, no_supabase):
+        candidates = [
+            {"slug": "early-blight", "score": 0.70},
+            {"slug": "late-blight", "score": 0.15},
+            {"slug": "bacterial-spot", "score": 0.10},
+        ]
+        qs = await get_questions_for_candidates(candidates, max_questions=6)
+        slugs = [q["disease_slug"] for q in qs]
+        # question 1 of each, then question 2 of each
+        assert slugs == [
+            "early-blight", "late-blight", "bacterial-spot",
+            "early-blight", "late-blight", "bacterial-spot",
+        ]
 
     async def test_no_runner_up_gives_three_from_top(self, no_supabase):
         candidates = [{"slug": "mosaic-virus", "score": 0.66}]
@@ -100,6 +114,18 @@ class TestCandidateQuestionSelection:
         ]
         qs = await get_questions_for_candidates(candidates)
         assert qs and all(q["disease_slug"] == "leaf-mold" for q in qs)
+
+    async def test_exclude_question_ids_hits_next_question(self, no_supabase):
+        """Discovery round: excluded ids are skipped, remaining pick up."""
+        candidates = [
+            {"slug": "early-blight", "score": 0.70},
+            {"slug": "late-blight", "score": 0.15},
+        ]
+        qs = await get_questions_for_candidates(
+            candidates, max_questions=2,
+            exclude_question_ids=["eb-q1", "lb-q1"],
+        )
+        assert [q["id"] for q in qs] == ["eb-q2", "lb-q2"]
 
 
 @pytest.mark.anyio

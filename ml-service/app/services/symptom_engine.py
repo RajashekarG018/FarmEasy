@@ -56,7 +56,7 @@ EVIDENCE_SPEC_LABEL: dict[EvidenceType, str] = {
     "insufficient": "neutral",
 }
 
-MAX_QUESTIONS_LIMIT = 5
+MAX_QUESTIONS_LIMIT = 13  # Round A: 2 per top-3 (6) + Round B: 1 per remaining disease (7)
 
 
 @dataclass
@@ -372,23 +372,29 @@ async def get_questions(disease_slug: str) -> list[dict]:
 
 async def get_questions_for_candidates(
     candidates: list[dict],
-    max_questions: int = 3,
+    max_questions: int = 6,
+    exclude_question_ids: list[str] | None = None,
 ) -> list[dict]:
     """
     Deterministic question selection across the model's leading candidates.
 
     Selection rule (documented, no AI):
       1. Candidates sorted by model score, descending.
-      2. Take the first TWO questions (lowest display_order) of the
-         highest-scoring candidate that has questions.
-      3. If a runner-up candidate also has questions, take its FIRST question.
-         Otherwise take a third question from the top candidate.
-      4. De-duplicate by question id and cap at max_questions.
+      2. ROUND-ROBIN: the first pass takes each candidate's FIRST question
+         (question 1), the second pass takes each candidate's SECOND question,
+         and so on — so with 3 candidates and max 6, every candidate gets
+         exactly 2 questions before any candidate gets a third.
+      3. `exclude_question_ids` keeps question ids already asked in an earlier
+         round out of later rounds (e.g. the discovery round that verifies
+         diseases the image model did not propose).
+      4. Candidates with no questions are skipped; the scan stops when no
+         candidate has an unasked question left.
 
     candidates: [{"slug": str, "score": float | None}, ...]
     """
     index = await content_service.get_index()
     max_questions = max(1, min(max_questions, MAX_QUESTIONS_LIMIT))
+    exclude = set(exclude_question_ids or [])
 
     ordered = sorted(
         candidates,
@@ -396,37 +402,40 @@ async def get_questions_for_candidates(
         reverse=True,
     )
 
-    selected: list[SymptomQuestion] = []
-    chosen_ids: set[str] = set()
-
     candidates_with_questions = [
         c for c in ordered
         if index.questions_by_slug.get(c.get("slug", ""))
     ]
-
     if not candidates_with_questions:
         return []
 
-    top = candidates_with_questions[0]
-    top_questions = index.questions_by_slug[top["slug"]]
-    for q in top_questions[:2]:
-        selected.append(q)
-        chosen_ids.add(q.id)
+    selected: list[SymptomQuestion] = []
+    chosen_ids: set[str] = set()
+    exclude = set(exclude_question_ids or [])
 
-    runner_up = next(
-        (c for c in candidates_with_questions[1:] if c.get("slug") != top.get("slug")),
-        None,
-    )
-    if runner_up and len(selected) < max_questions:
-        rq = index.questions_by_slug[runner_up["slug"]][0]
-        if rq.id not in chosen_ids:
-            selected.append(rq)
-            chosen_ids.add(rq.id)
-    elif len(selected) < max_questions and len(top_questions) > 2:
-        third = top_questions[2]
-        if third.id not in chosen_ids:
-            selected.append(third)
-            chosen_ids.add(third.id)
+    # Per-candidate queue of still-eligible questions (score order). Each
+    # round takes the queue head of every candidate until the cap is hit.
+    queues: dict[str, list[SymptomQuestion]] = {
+        c["slug"]: [
+            q for q in index.questions_by_slug[c["slug"]] if q.id not in exclude
+        ]
+        for c in candidates_with_questions
+    }
+
+    while len(selected) < max_questions:
+        progressed = False
+        for cand in candidates_with_questions:
+            q_list = queues.get(cand["slug"]) or []
+            if not q_list:
+                continue
+            q = q_list.pop(0)
+            selected.append(q)
+            chosen_ids.add(q.id)
+            progressed = True
+            if len(selected) >= max_questions:
+                break
+        if not progressed:
+            break
 
     return [_question_to_dict(q) for q in selected[:max_questions]]
 

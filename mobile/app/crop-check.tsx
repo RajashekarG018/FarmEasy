@@ -42,6 +42,25 @@ const ML_API_URL =
 const ANALYZE_TIMEOUT_MS = 90_000;
 const API_TIMEOUT_MS = 15_000;
 
+/**
+ * Stable kebab-case slugs for every disease the app can report. Used by the
+ * symptom discovery round (Round B): when the model's saturated top-3 do not
+ * match the farmer's observed symptoms, we also check the remaining diseases
+ * so a disease the image model scored 0.00 can still win on evidence.
+ */
+const ALL_DISEASE_SLUGS = [
+  'bacterial-spot',
+  'early-blight',
+  'late-blight',
+  'leaf-mold',
+  'septoria-leaf-spot',
+  'spider-mites',
+  'target-spot',
+  'yellow-leaf-curl-virus',
+  'mosaic-virus',
+  'healthy',
+] as const;
+
 // ─── API result types (mirrors the ML service schemas) ───────────────────────
 
 interface PredictionAnalysis {
@@ -88,6 +107,17 @@ interface VerificationResult {
     verdict: string;
   }[];
 }
+
+/**
+ * Ranks candidate assessments for the results screen: verdict strength first,
+ * then symptom evidence balance, then the image-model score (nulls last).
+ */
+const VERDICT_RANK: Record<string, number> = {
+  CONFIRMED: 3,
+  SUPPORTED: 2,
+  CONFLICTING: 1,
+  INCONCLUSIVE: 0,
+};
 
 type Answer = 'yes' | 'no' | 'not_sure';
 type Step = 'capture' | 'review' | 'symptoms' | 'results';
@@ -151,6 +181,10 @@ export default function CropCheckScreen() {
   // Busy flags
   const [analyzing, setAnalyzing] = useState(false);
   const [verifyStage, setVerifyStage] = useState<'questions' | 'verifying' | null>(null);
+  // Evidence round: 1 = questions for the model's top-3 candidates (2 each).
+  // 2 = discovery round for the remaining diseases (fires only when no
+  // candidate reached CONFIRMED/SUPPORTED).
+  const [evidenceRound, setEvidenceRound] = useState<1 | 2>(1);
 
   // Once-only history save per scan
   const savedRef = useRef<string | null>(null);
@@ -167,6 +201,7 @@ export default function CropCheckScreen() {
     setVerificationNote(null);
     setAnalyzing(false);
     setVerifyStage(null);
+    setEvidenceRound(1);
     savedRef.current = null;
   }, []);
 
@@ -199,6 +234,7 @@ export default function CropCheckScreen() {
         setQuestions([]);
         setAnswers({});
         setQuestionIndex(0);
+        setEvidenceRound(1);
         setStep('review');
       } catch {
         Alert.alert('Camera error', 'The photo could not be taken or loaded. Please try again.');
@@ -275,7 +311,9 @@ export default function CropCheckScreen() {
             {
               method: 'POST',
               headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-              body: JSON.stringify({ candidates, max_questions: 3 }),
+              // Round A: 2 questions per top-3 candidate = up to 6 (the
+              // engine selects them deterministically, round-robin).
+              body: JSON.stringify({ candidates, max_questions: 6 }),
             },
             API_TIMEOUT_MS
           );
@@ -321,10 +359,33 @@ export default function CropCheckScreen() {
     if (!analysis) return;
     setVerifyStage('verifying');
     try {
-      const candidates = (analysis.top_candidates?.length
-        ? analysis.top_candidates.map((c) => ({ slug: c.disease_slug, score: c.score }))
-        : [{ slug: analysis.disease_slug, score: analysis.confidence }]
-      ).filter((c) => c.slug);
+      const rawCandidates: { slug: string | null; score: number }[] =
+        analysis.top_candidates?.length
+          ? analysis.top_candidates.map((c) => ({ slug: c.disease_slug, score: c.score }))
+          : [{ slug: analysis.disease_slug, score: analysis.confidence }];
+      const topCandidates: { slug: string; score: number | null }[] = rawCandidates.filter(
+        (c): c is { slug: string; score: number } => c.slug != null && c.slug !== ''
+      );
+
+      // Round 1 verifies only the model's top-3. In the FINAL round the
+      // candidate set grows to every known disease so symptom answers can
+      // promote a disease the (saturated) image model scored 0.00 — its
+      // top-3 could otherwise never include the true disease.
+      const candidateSet: { slug: string; score: number | null }[] =
+        evidenceRound === 1
+          ? topCandidates
+          : [
+              ...topCandidates,
+              ...ALL_DISEASE_SLUGS
+                .filter((s) => !topCandidates.some((c) => c.slug === s))
+                .map((s) => ({ slug: s, score: null })),
+            ];
+
+      // ALL questions asked so far (Round A + discovery) carry over.
+      const allAnswers = questions.map((q) => ({
+        question_id: q.id,
+        answer: answers[q.id] ?? 'not_sure' as Answer,
+      }));
 
       const res = await fetchWithTimeout(
         `${ML_API_URL}/symptoms/verify`,
@@ -332,24 +393,70 @@ export default function CropCheckScreen() {
           method: 'POST',
           headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            candidates,
-            answers: questions.map((q) => ({ question_id: q.id, answer: answers[q.id] ?? 'not_sure' })),
+            candidates: candidateSet,
+            answers: allAnswers,
           }),
         },
         API_TIMEOUT_MS
       );
-      if (res.ok) {
-        const data = (await res.json()) as VerificationResult;
-        goToResults(data, null);
-      } else {
+      if (!res.ok) {
         goToResults(null, 'The symptom check could not be completed — this assessment is based on the image analysis only.');
+        return;
       }
+      const data = (await res.json()) as VerificationResult;
+
+      const dominantAssessment = (data.candidate_assessments ?? []).find(
+        (a) => a.slug === data.dominant_slug
+      );
+      // CONFIRMED (>=70% support) is strong enough to stop at Round A.
+      // Anything weaker (SUPPORTED / INCONCLUSIVE / CONFLICTING) justifies
+      // discovering what the model's saturated top-3 could not propose.
+      const dominantConfirmed = dominantAssessment?.verdict === 'CONFIRMED';
+
+      if (evidenceRound === 1 && !dominantConfirmed) {
+        // ── Round B: deterministic discovery of the remaining diseases ──
+        const remaining = ALL_DISEASE_SLUGS
+          .filter((s) => !topCandidates.some((c) => c.slug === s))
+          .map((s) => ({ slug: s, score: null }));
+        const askedIds = questions.map((q) => q.id);
+        try {
+          const qRes = await fetchWithTimeout(
+            `${ML_API_URL}/symptoms/questions`,
+            {
+              method: 'POST',
+              headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                candidates: remaining,
+                max_questions: 7,
+                exclude_question_ids: askedIds,
+              }),
+            },
+            API_TIMEOUT_MS
+          );
+          if (qRes.ok) {
+            const qData = await qRes.json();
+            const more = (qData?.questions ?? []) as SymptomQuestion[];
+            if (more.length > 0) {
+              const firstNewIndex = questions.length;
+              setQuestions((prev) => [...prev, ...more]);
+              setQuestionIndex(firstNewIndex);
+              setEvidenceRound(2);
+              return;
+            }
+          }
+        } catch {
+          // Discovery is best-effort: fall through to results with the
+          // Round-1 evidence and honest messaging.
+        }
+      }
+
+      goToResults(data, null);
     } catch {
       goToResults(null, 'The symptom check service could not be reached — this assessment is based on the image analysis only.');
     } finally {
       setVerifyStage(null);
     }
-  }, [analysis, answers, questions, goToResults]);
+  }, [analysis, evidenceRound, answers, questions, goToResults]);
 
   const skipSymptoms = useCallback(() => {
     goToResults(null, 'Symptom check skipped — this assessment is based on the image analysis only.');
@@ -520,7 +627,7 @@ export default function CropCheckScreen() {
           </>
         )}
 
-        {/* ══ STEP 3 · SYMPTOM CHECK (one question at a time, max 3) ══ */}
+        {/* ══ STEP 3 · SYMPTOM CHECK (one at a time: 2 per top-3 candidate, then optional discovery round) ══ */}
         {step === 'symptoms' && analysis && (
           <>
             {/* Suspected disease banner */}
@@ -722,6 +829,49 @@ export default function CropCheckScreen() {
                 </Text>
               </View>
             </View>
+
+            {/* Evidence-ranked candidates: the disease(s) the farmer's own
+                symptom answers point to, shown with confidence — including
+                the image model's pick when evidence ranked it second. */}
+            {verification && verification.candidate_assessments?.length > 0 && (
+              <View style={[styles.resultSummaryCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                <Text style={[styles.summaryLabel, { color: theme.subtext, marginBottom: Spacing.xs }]}>
+                  Verify evidence ranking
+                </Text>
+                {(() => {
+                  const ranked = [...verification.candidate_assessments]
+                    .sort((a, b) => {
+                      const d = (VERDICT_RANK[b.verdict] ?? 0) - (VERDICT_RANK[a.verdict] ?? 0);
+                      if (d !== 0) return d;
+                      const eb = (b.supporting_score - b.conflicting_score);
+                      const ea = (a.supporting_score - a.conflicting_score);
+                      if (eb !== ea) return eb - ea;
+                      return (b.model_score ?? 0) - (a.model_score ?? 0);
+                    })
+                    .slice(0, 2);
+                  return ranked.map((a, i) => {
+                    const ratio = a.total_weight > 0 ? a.supporting_score / a.total_weight : 0;
+                    const pct = a.total_weight > 0 ? Math.round(ratio * 100) : null;
+                    return (
+                      <View key={a.slug} style={[styles.summaryRow, i > 0 && { marginTop: Spacing.xs }]}>
+                        <Text style={[styles.summaryLabel, { color: theme.subtext }]}>
+                          {i === 0 ? 'Best evidence' : 'Also possible'}
+                        </Text>
+                        <Text style={[styles.summaryValue, { color: theme.text }]} numberOfLines={2}>
+                          {humanizeDisease(a.slug)}
+                          {pct != null ? ` · ${pct}% symptom match` : ' · not enough answer data'}
+                          {a.model_score != null ? ` (image ${(Math.round(a.model_score * 100))}%)` : ''}
+                          {'\n'}
+                          <Text style={{ color: theme.subtext, fontSize: 12 }}>
+                            {a.verdict.charAt(0) + a.verdict.slice(1).toLowerCase()}
+                          </Text>
+                        </Text>
+                      </View>
+                    );
+                  });
+                })()}
+              </View>
+            )}
 
             {/* Uncertainty guidance (spec: actionable uncertainty messaging) */}
             {analysis.advice && (

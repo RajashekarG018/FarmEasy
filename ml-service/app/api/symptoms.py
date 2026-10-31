@@ -45,7 +45,11 @@ class CandidateQuestionsRequest(BaseModel):
     candidates: list[CandidateIn] = Field(
         ..., description="Leading candidates from the disease model, e.g. top-3"
     )
-    max_questions: int = Field(3, ge=1, le=symptom_engine.MAX_QUESTIONS_LIMIT)
+    max_questions: int = Field(6, ge=1, le=symptom_engine.MAX_QUESTIONS_LIMIT)
+    exclude_question_ids: list[str] = Field(
+        default_factory=list,
+        description="Question ids already asked in an earlier round (kept out of selection).",
+    )
 
 
 class AnswerIn(BaseModel):
@@ -114,8 +118,11 @@ async def get_symptom_questions(disease_slug: str):
 @router.post("/questions", response_model=QuestionsResponse)
 async def select_candidate_questions(body: CandidateQuestionsRequest):
     """
-    Deterministically pick up to N questions across the leading candidates:
-    two from the top-scoring candidate + one from the runner-up when present.
+    Deterministically pick questions across the given candidates by
+    round-robin (question 1 of each candidate, then question 2 of each, ...).
+    Round A passes the model's top-3 (2 each = 6); the optional discovery
+    round passes the remaining diseases (1 each) with exclude_question_ids
+    set to everything already asked.
     """
     if not body.candidates:
         raise HTTPException(status_code=400, detail="At least one candidate is required.")
@@ -123,6 +130,7 @@ async def select_candidate_questions(body: CandidateQuestionsRequest):
     selected = await symptom_engine.get_questions_for_candidates(
         candidates=[c.model_dump() for c in body.candidates],
         max_questions=body.max_questions,
+        exclude_question_ids=body.exclude_question_ids,
     )
     if not selected:
         raise HTTPException(

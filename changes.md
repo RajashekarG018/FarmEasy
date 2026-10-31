@@ -238,3 +238,44 @@ content shows "information unavailable" — nothing invented.
   leaf_prob 1.000 on all, tomato_prob 0.357/0.466/0.977/0.693, 4/4 Overall
   PASS. Full pytest 40/40. Offline prompt A/B: mildew wording istock
   0.121->0.693 (B), leaflets wording insufficient alone (0.176).
+
+## Symptom verification rebuilt + prediction arbitration (no model change)
+
+- User case: Bugwood 5507223 "Septoria on tomato" -> model returns Early_blight
+  95.05%, Late_blight 4.94%, ALL others 0.00 (entropy 0.198). Verified the
+  inference math is sound (single softmax - raw logits, energy passes >= 4);
+  this is genuine model saturation on lab-style trained data. At 224 px the
+  yellow-haloed brown lesions are legitimately early-blight-like; septoria's
+  distinguishing pycnidia are not resolvable. Classifier UNCHANGED (per rule:
+  no retraining without approval) - arbitration now happens in the symptom
+  layer, which is the designed deterministic mitigation.
+- Backend symptom_engine.py:
+  - get_questions_for_candidates rewritten: deterministic ROUND-ROBIN (one
+    question per candidate per pass by model score order; second pass takes
+    each candidate's question 2) -> 2 per top-3 = up to 6 in Round A.
+  - New optional exclude_question_ids (discovery rounds skip already-asked
+    questions); per-candidate queues make exclusion safe.
+  - MAX_QUESTIONS_LIMIT 5 -> 13 (Round A 6 + Round B 7).
+- api/symptoms.py: CandidateQuestionsRequest gained exclude_question_ids;
+  /questions + /verify docstrings updated; VerifyResponse already exposed
+  full per-candidate assessments (unchanged contract otherwise).
+- MOBILE crop-check.tsx (two-round arbitration, all deterministic, no AI):
+  - Round A: 2 questions per top-3 candidate (max 6).
+  - Final verify runs candidates = ALL 10 stable slugs (top-3 with scores,
+    rest score=None) so symptom answers can promote a disease the model
+    scored 0.00.
+  - Round B discovery fires when the EVIDENCE-DOMINANT candidate is not
+    CONFIRMED (SUPPORTED/INCONCLUSIVE/CONFLICTING): 1 question each for the
+    7 remaining diseases (exclude_question_ids keeps Round A history).
+    CONFIRMED (>=70% support) short-circuits Round A only.
+  - Results screen adds an "Evidence ranking" card: top-2 candidates by
+    (verdict rank, supporting-conflicting, model score) with symptom-match %,
+    image-model % and verdict label - shows BOTH diseases with confidence,
+    including "Also possible" for the other one.
+- Example expected outcome for the septoria photo: Round A: EB ~0.56
+  SUPPORTED (yellow halo yes, target rings no), LB/LM conflicting; Round B:
+  septoria q1 (small circular spots w/ dark borders + tan/gray centers) ->
+  CONFIRMED -> best evidence = Septoria Leaf Spot, early blight shown as
+  "Also possible (image 95%)".
+- Verification: pytest 42/42 (new round-robin + exclusion tests), tsc clean.
+- For the user: restart uvicorn + reload the app bundle before retesting.
